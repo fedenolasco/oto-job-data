@@ -154,16 +154,31 @@
   }
 
   // ─── Theme management ────────────────────────────────────────────
-  // Themes: 'blue' (default), 'dark', 'warm'
+  // Themes: 'blue' (default), 'dark', 'warm', 'otomuzo'
+  //
+  // 'otomuzo' is the house skin: the olive/lime palette of the OTØ tools, a dark surface and the
+  // mark as its own icon — a glyph, not an emoji, so it reads as a brand rather than a mood.
 
-  const THEME_ORDER = ['blue', 'dark', 'warm'];
+  const THEME_ORDER = ['blue', 'dark', 'warm', 'otomuzo'];
+  const THEME_NAMES = {
+    blue: 'Ocean Blue',
+    dark: 'Dark Mode',
+    warm: 'Warm Amber',
+    otomuzo: 'Otomuzo'
+  };
   const THEME_FAB_COLORS = {
     blue: { bg: '#3b82f6', shadow: 'rgba(59,130,246,0.4)' },
     dark: { bg: '#1e3a5f', shadow: 'rgba(30,58,95,0.4)' },
-    warm: { bg: '#d97706', shadow: 'rgba(217,119,6,0.4)' }
+    warm: { bg: '#d97706', shadow: 'rgba(217,119,6,0.4)' },
+    otomuzo: { bg: '#cddc39', shadow: 'rgba(205,220,57,0.35)' }
   };
-  // Next theme's primary color shown inside the toggle button
-  const THEME_ICONS = { blue: '\u2600\uFE0F', dark: '\uD83C\uDF19', warm: '\uD83C\uDF3B' };
+  // The icon shown inside the toggle is the CURRENT theme's mark
+  const THEME_ICONS = {
+    blue: '\u2600\uFE0F',
+    dark: '\uD83C\uDF19',
+    warm: '\uD83C\uDF3B',
+    otomuzo: '\u00D8' // OTØ — the house mark, drawn as a glyph
+  };
   let _currentTheme = 'blue';
 
   /**
@@ -174,9 +189,10 @@
     _currentTheme = theme;
     const panel = shadowRoot && shadowRoot.getElementById('jm-panel');
     if (panel) {
-      panel.classList.remove('theme-dark', 'theme-warm');
+      panel.classList.remove('theme-dark', 'theme-warm', 'theme-otomuzo');
       if (theme === 'dark') panel.classList.add('theme-dark');
       if (theme === 'warm') panel.classList.add('theme-warm');
+      if (theme === 'otomuzo') panel.classList.add('theme-otomuzo');
     }
     // Update FAB toggle button colors
     if (toggleBtnRef) {
@@ -190,8 +206,7 @@
       if (themeBtn) {
         themeBtn.textContent = THEME_ICONS[theme] || THEME_ICONS.blue;
         const nextIdx = (THEME_ORDER.indexOf(theme) + 1) % THEME_ORDER.length;
-        const nextName = THEME_ORDER[nextIdx] === 'blue' ? 'Ocean Blue' : THEME_ORDER[nextIdx] === 'dark' ? 'Dark Mode' : 'Warm Amber';
-        themeBtn.title = `Switch to ${nextName}`;
+        themeBtn.title = `Switch to ${THEME_NAMES[THEME_ORDER[nextIdx]] || THEME_ORDER[nextIdx]}`;
       }
     }
   }
@@ -403,6 +418,37 @@
         --jm-nav-inactive-text: #94a3b8;
       }
 
+      /* Otomuzo — the house skin: olive-lime accent on the OTØ dark surface. */
+      #jm-panel.theme-otomuzo {
+        --jm-primary: #cddc39;
+        --jm-primary-hover: #b8c62f;
+        --jm-bg: #14171c;
+        --jm-card-bg: #1b1f26;
+        --jm-border: #2c333d;
+        --jm-text: #e7ecf3;
+        --jm-text-secondary: #b9c2cd;
+        --jm-text-muted: #9aa6b4;
+        --jm-tag-bg: #2a331b;
+        --jm-tag-text: #cddc39;
+        --jm-hover-bg: #22272f;
+        --jm-input-bg: #1b1f26;
+        --jm-shadow: rgba(0,0,0,0.45);
+        --jm-nav-inactive-bg: #22272f;
+        --jm-nav-inactive-text: #9aa6b4;
+      }
+      /* Primary buttons carry dark text on lime, not white on lime. */
+      #jm-panel.theme-otomuzo .jm-btn-primary,
+      #jm-panel.theme-otomuzo button.primary {
+        color: #14171c !important;
+        font-weight: 600;
+      }
+      /* The toggle wears the mark: lime text on the dark header, no emoji. */
+      #jm-panel.theme-otomuzo .jm-theme-btn {
+        color: #cddc39 !important;
+        border-color: rgba(205,220,57,0.55) !important;
+        font-weight: 700;
+      }
+
       #jm-panel.theme-warm {
         --jm-primary: #d97706;
         --jm-primary-hover: #b45309;
@@ -458,6 +504,12 @@
       }
       #jm-panel.theme-dark .jm-header { background: #1e3a5f !important; }
       #jm-panel.theme-warm .jm-header { background: #d97706 !important; }
+      /* Header sits one step above the page, not on it: same olive-black family, separated by a
+         hairline, so the title block reads as a header rather than dissolving into the body. */
+      #jm-panel.theme-otomuzo .jm-header {
+        background: #1b1f26 !important;
+        border-bottom: 1px solid #2c333d;
+      }
 
       .jm-header h2 { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; margin: 0; flex: 1; min-width: 0; }
       .jm-header h2 > .jm-icon { font-size: 30px; line-height: 1; flex-shrink: 0; }
