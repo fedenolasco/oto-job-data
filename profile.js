@@ -793,6 +793,16 @@ function renderQA() {
     const cat = qa.category || 'custom';
     // Skip entries that don't match the active filter (unless filter is 'all')
     if (activeQAFilter !== 'all' && cat !== activeQAFilter) return;
+
+    // Conditional questions: render only when the question they depend on holds one
+    // of the listed answers (Ireland's County / Town / Eircode hang off Country).
+    if (qa.showWhen) {
+      const dependency = qaList.find(q => q.question === qa.showWhen.question);
+      const value = ((dependency && dependency.answer) || '').trim();
+      const allowed = Array.isArray(qa.showWhen.equals) ? qa.showWhen.equals : [qa.showWhen.equals];
+      if (!allowed.includes(value)) return;
+    }
+
     visibleCount++;
 
     const qType = qa.type || 'text';
@@ -853,7 +863,21 @@ function renderQA() {
 
     // Remove: splice from qaList and re-render (all indices above i shift down by 1)
     div.querySelector('.remove-qa').addEventListener('click', () => {
+      const removed = qaList[i];
       qaList.splice(i, 1);
+      // Removing a built-in question is a deliberate choice: remember it, so the
+      // migration that adds new defaults does not put this one back on next load.
+      const isBuiltIn = removed && DEFAULT_QA_QUESTIONS.some(d => d.question === removed.question);
+      if (isBuiltIn) {
+        chrome.storage.local.get('qaDismissedDefaults').then(({ qaDismissedDefaults = [] }) => {
+          if (!qaDismissedDefaults.includes(removed.question)) {
+            return chrome.storage.local.set({
+              qaDismissedDefaults: qaDismissedDefaults.concat([removed.question]),
+            });
+          }
+          return undefined;
+        }).catch(() => {});
+      }
       renderQA();
     });
 
@@ -863,6 +887,9 @@ function renderQA() {
       const evt = el.tagName === 'SELECT' ? 'change' : 'input';
       el.addEventListener(evt, () => {
         qaList[i][el.dataset.field] = el.value;
+        // Country drives which conditional questions exist, so a change there has
+        // to re-render: picking Ireland is what makes County / Town / Eircode appear.
+        if (qa.question === 'Country') renderQA();
       });
     });
 
@@ -1012,7 +1039,40 @@ const DEFAULT_QA_QUESTIONS = [
   // State dropdown: blank sentinel + all 50 states + DC + Other
   { question: 'State / Province', answer: '', category: 'personal', type: 'dropdown', options: [''].concat(US_STATES, ['Other']) },
   { question: 'ZIP / Postal Code', answer: '', category: 'personal', type: 'short' },
-  { question: 'Country', answer: '', category: 'personal', type: 'dropdown', options: ['', 'United States', 'Canada', 'United Kingdom', 'India', 'Australia', 'Germany', 'France', 'Mexico', 'Brazil', 'Other'] },
+  // Full country list from lib/geoData.js — the old ten-entry list omitted most of
+  // the world, Ireland among them, so an Irish applicant had no correct answer.
+  {
+    question: 'Country',
+    answer: '',
+    category: 'personal',
+    type: 'dropdown',
+    options: [''].concat((typeof JMGeo !== 'undefined' ? JMGeo.COUNTRIES : []), ['Other']),
+  },
+  // Ireland-specific address fields. They appear only when Country is Ireland,
+  // because a County/Eircode prompt on a US application is noise — see the
+  // showWhen support in renderQA().
+  {
+    question: 'County (Ireland)',
+    answer: '',
+    category: 'personal',
+    type: 'dropdown',
+    options: [''].concat(typeof JMGeo !== 'undefined' ? JMGeo.IRELAND_COUNTIES : []),
+    showWhen: { question: 'Country', equals: ['Ireland'] },
+  },
+  {
+    question: 'Town / City (Ireland)',
+    answer: '',
+    category: 'personal',
+    type: 'short',
+    showWhen: { question: 'Country', equals: ['Ireland'] },
+  },
+  {
+    question: 'Eircode (Ireland)',
+    answer: '',
+    category: 'personal',
+    type: 'short',
+    showWhen: { question: 'Country', equals: ['Ireland'] },
+  },
   { question: 'Current Job Title', answer: '', category: 'personal', type: 'short' },
   { question: 'Current Employer / Company', answer: '', category: 'personal', type: 'short' },
 
@@ -1552,30 +1612,14 @@ async function saveSettings() {
  * @param {Array} stored - The raw qaList loaded from chrome.storage.
  * @returns {Array} The (possibly updated) list; safe to assign directly to `qaList`.
  */
-function migrateQAList(stored) {
-  // Index the defaults by question text for O(1) lookup
-  const defaultsByQuestion = {};
-  DEFAULT_QA_QUESTIONS.forEach(d => { defaultsByQuestion[d.question] = d; });
-
-  let changed = false;
-  const migrated = stored.map(item => {
-    const def = defaultsByQuestion[item.question];
-    // User-custom entry (no matching default) — pass through unchanged
-    if (!def) return item;
-    // Migrate if type changed or if options are missing on a dropdown entry
-    if (item.type !== def.type || (def.type === 'dropdown' && !item.options)) {
-      changed = true;
-      // Spread to preserve the user's answer while overwriting structural fields
-      return { ...item, type: def.type, options: def.options };
-    }
-    return item;
-  });
-
-  // Persist the migrated list if anything changed, so future loads are already clean
+function migrateQAList(stored, dismissedQuestions) {
+  // The rules live in lib/qaMigration.js so they can be unit-tested; this keeps the
+  // persistence side (re-save once, then the stored list is already clean).
+  const { list, changed } = JMQaMigration.migrate(stored, DEFAULT_QA_QUESTIONS, dismissedQuestions);
   if (changed) {
-    sendMessage({ type: 'SAVE_QA_LIST', qaList: migrated }).catch(() => {});
+    sendMessage({ type: 'SAVE_QA_LIST', qaList: list }).catch(() => {});
   }
-  return migrated;
+  return list;
 }
 
 // ─── Initialisation ───────────────────────────────────────────────────────────
@@ -1618,8 +1662,11 @@ async function init() {
     }
 
     if (qa && qa.length) {
-      // Run migration before displaying — fixes any stale type/options from old saves
-      qaList = migrateQAList(qa);
+      // Run migration before displaying — fixes stale type/options from old saves,
+      // and adds built-in questions the saved list predates (e.g. Ireland's County /
+      // Town / Eircode) unless the user removed them on purpose.
+      const { qaDismissedDefaults = [] } = await chrome.storage.local.get('qaDismissedDefaults');
+      qaList = migrateQAList(qa, qaDismissedDefaults);
       renderQA();
     }
 
