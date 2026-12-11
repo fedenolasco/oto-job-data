@@ -1222,6 +1222,48 @@ const handlers = {
 
   'GET_PROVIDERS': (msg) => PROVIDERS,
 
+  /**
+   * INTEGRATION_FETCH — the only network door an integration may use.
+   *
+   * A content script's `fetch` is subject to the page's CORS, so an integration that
+   * called its own service directly would be blocked before it sent anything (the
+   * board's token route deliberately sends no CORS headers). This handler performs the
+   * call in the extension's context instead.
+   *
+   * It is deliberately narrow: http(s) only, and only origins the extension actually
+   * holds permission for. A page cannot reach this handler — `chrome.runtime` messages
+   * are not exposed to pages — and an integration cannot use it to reach a host the
+   * user never granted.
+   */
+  'INTEGRATION_FETCH': async (msg) => {
+    let url;
+    try {
+      url = new URL(String(msg.url || ''));
+    } catch (e) {
+      throw new Error(`integration fetch: not a URL — ${msg.url}`);
+    }
+    if (!/^https?:$/.test(url.protocol)) {
+      throw new Error('integration fetch: only http(s) is allowed');
+    }
+    const pattern = `${url.origin}/*`;
+    // contains() also answers true for a broad optional grant the user accepted.
+    const granted = await chrome.permissions.contains({ origins: [pattern] });
+    if (!granted) {
+      throw new Error(`integration fetch: no host permission for ${url.origin}`);
+    }
+    const init = msg.init && typeof msg.init === 'object' ? msg.init : {};
+    const headers = { Accept: 'application/json', ...(init.headers || {}) };
+    const response = await fetch(url.toString(), { ...init, headers });
+    const text = await response.text();
+    let body = {};
+    try {
+      body = text ? JSON.parse(text) : {};
+    } catch (e) {
+      body = { detail: text.slice(0, 300) };
+    }
+    return { ok: response.ok, status: response.status, body };
+  },
+
   // ── Tab forwarding ─────────────────────────────────────────────────────
   // The popup cannot directly address content scripts (it does not have a
   // tab ID), so these messages are relayed through the service worker which
