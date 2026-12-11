@@ -239,6 +239,9 @@
   // queued and flushed when it is created.
   if (!globalThis.JMIntegration) {
     globalThis.JMIntegration = {
+      // Interface version. An integration written against a different one must refuse
+      // loudly rather than fail quietly in a panel the user is looking at.
+      apiVersion: 1,
       _pending: [],
       _slot: null,
       _extract: null,
