@@ -260,6 +260,20 @@
     panel.innerHTML = getPanelHTML();
     shadowRoot.appendChild(panel);
 
+    // Dev badge: an unpacked build has no update_url in its manifest, so this
+    // distinguishes the tree you just loaded from the store build without a
+    // trip to chrome://extensions. It stays hidden in the published extension.
+    try {
+      const manifest = chrome.runtime.getManifest();
+      const badge = panel.querySelector('#jmDevBadge');
+      if (badge && manifest && !manifest.update_url) {
+        badge.textContent = `v${manifest.version} · DEV`;
+        badge.hidden = false;
+      }
+    } catch (e) {
+      console.warn('[JobMatch AI] dev badge unavailable:', e);
+    }
+
     // Wire up event listeners inside shadow DOM
     wireEvents(panel);
 
@@ -377,6 +391,22 @@
       .jm-header .jm-title-text { display: flex; flex-direction: column; min-width: 0; }
       .jm-header .jm-title-text .jm-main-title { font-size: 16px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
       .jm-header .jm-title-text .jm-subtitle { font-size: 10px; font-weight: 400; opacity: 0.75; line-height: 1.2; white-space: nowrap; }
+
+      /* Dev badge — shown only when the extension is loaded unpacked, so the
+         build in front of you names itself instead of requiring a trip to
+         chrome://extensions to find out which version is live. */
+      .jm-dev-badge {
+        font-size: 9px;
+        font-weight: 600;
+        letter-spacing: 0.4px;
+        padding: 2px 6px;
+        border-radius: 999px;
+        background: rgba(255,255,255,0.22);
+        color: #fff;
+        border: 1px solid rgba(255,255,255,0.45);
+        white-space: nowrap;
+      }
+      .jm-dev-badge[hidden] { display: none !important; }
 
       /* Theme toggle button */
       .jm-theme-btn {
@@ -1562,6 +1592,7 @@
           </div>
         </h2>
         <div style="display:flex;align-items:center;gap:8px;">
+          <span class="jm-dev-badge" id="jmDevBadge" hidden title="Loaded unpacked from disk — not the store build"></span>
           <button class="jm-theme-btn" id="jmThemeToggle" title="Switch theme">&#9728;&#65039;</button>
         </div>
       </div>
