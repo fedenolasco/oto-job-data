@@ -232,6 +232,53 @@
    * Creates the side panel Shadow DOM, injects styles and HTML, and wires events.
    * Called once on first use (lazy init — not on script inject).
    */
+  // ── Integration mount point ───────────────────────────────────────────────
+  // A build-time overlay (docs/build-variants.md) adds its own content script, which
+  // runs in this same isolated world and mounts here. The public build has no such
+  // script, so the slot stays hidden. Callbacks registered before the panel exists are
+  // queued and flushed when it is created.
+  if (!globalThis.JMIntegration) {
+    globalThis.JMIntegration = {
+      _pending: [],
+      _slot: null,
+      _extract: null,
+      mount(callback) {
+        if (typeof callback !== 'function') return;
+        if (this._slot) {
+          try {
+            callback({ slot: this._slot, extract: this._extract });
+            this._slot.hidden = false;
+          } catch (e) {
+            console.warn('[JobMatch AI] integration mount failed:', e);
+          }
+        } else {
+          this._pending.push(callback);
+        }
+      },
+    };
+  }
+
+  /**
+   * The page facts an integration may need, read with the same extractors the panel
+   * uses. Kept deliberately small: an integration gets the job, not the DOM.
+   */
+  function integrationExtract() {
+    let description = '';
+    let jobId = '';
+    try { description = extractJobDescription() || ''; } catch (_) { /* pages can throw */ }
+    try { jobId = extractJobId() || ''; } catch (_) { /* pages can throw */ }
+    let title = '';
+    try { title = extractJobTitle() || ''; } catch (_) { /* pages can throw */ }
+    return {
+      url: location.href,
+      pageTitle: document.title,
+      title: title || document.title,
+      description,
+      jobId,
+      capturedAt: new Date().toISOString(),
+    };
+  }
+
   function createPanel() {
     const host = document.createElement('div');
     host.id = 'jobmatch-ai-panel-host';
@@ -272,6 +319,29 @@
       }
     } catch (e) {
       console.warn('[JobMatch AI] dev badge unavailable:', e);
+    }
+
+    // Publish the integration mount point. A build-time overlay adds its own content
+    // script, which runs in this same isolated world and mounts here; the public build
+    // has no such script, so the slot stays hidden. `extract()` hands over the page
+    // readers this file already owns, so an integration never re-implements job parsing.
+    // Flush anything that mounted before the panel existed (an overlay content
+    // script can run before the user opens the panel).
+    const slot = panel.querySelector('#jmIntegrationSlot');
+    const integration = globalThis.JMIntegration;
+    if (integration) {
+      integration._slot = slot;
+      integration._extract = integrationExtract;
+      const pending = integration._pending || [];
+      integration._pending = [];
+      pending.forEach(callback => {
+        try {
+          callback({ slot, extract: integrationExtract });
+          slot.hidden = false;
+        } catch (e) {
+          console.warn('[JobMatch AI] integration mount failed:', e);
+        }
+      });
     }
 
     // Wire up event listeners inside shadow DOM
@@ -391,6 +461,10 @@
       .jm-header .jm-title-text { display: flex; flex-direction: column; min-width: 0; }
       .jm-header .jm-title-text .jm-main-title { font-size: 16px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
       .jm-header .jm-title-text .jm-subtitle { font-size: 10px; font-weight: 400; opacity: 0.75; line-height: 1.2; white-space: nowrap; }
+
+      /* Integration slot — hidden until a build-time integration mounts into it */
+      .jm-integration-slot { padding: 8px 12px; border-bottom: 1px solid var(--jm-border); background: var(--jm-card-bg); }
+      .jm-integration-slot[hidden] { display: none !important; }
 
       /* Dev badge — shown only when the extension is loaded unpacked, so the
          build in front of you names itself instead of requiring a trip to
@@ -1596,6 +1670,9 @@
           <button class="jm-theme-btn" id="jmThemeToggle" title="Switch theme">&#9728;&#65039;</button>
         </div>
       </div>
+      <!-- Integration slot: a mount point for build-time integrations (see docs/build-variants.md).
+           Empty and hidden in the public build; the overlay fills it and nothing else changes. -->
+      <div class="jm-integration-slot" id="jmIntegrationSlot" hidden></div>
       <div class="jm-nav">
         <button class="jm-nav-btn" data-nav="profile">Profile</button>
         <button class="jm-nav-btn" data-nav="qa">Q&A</button>

@@ -13,7 +13,10 @@
 import { execFileSync } from 'node:child_process';
 
 const PRIVATE_MARKERS = ['oto-contract', 'oto-server', ':8140', 'X-Oto-Capture-Token'];
-const PRIVATE_PERMISSIONS = ['tabs', 'scripting'];
+// The capture integration reads the page the user is already on, through the panel's
+// own extractors, so it needs NO tabs and NO scripting. What it must have is host
+// access to the private board, and a file that talks to it.
+const PRIVATE_HOST_MARKER = 'oto-server';
 const TEXT_EXTENSIONS = ['.js', '.mjs', '.json', '.html', '.css', '.md', '.txt'];
 
 const [zipPath, variant] = process.argv.slice(2);
@@ -40,7 +43,7 @@ const hosts = [...(manifest.host_permissions || []), ...(manifest.optional_host_
 const manifestText = JSON.stringify(manifest);
 
 if (variant === 'public') {
-  for (const permission of PRIVATE_PERMISSIONS) {
+  for (const permission of ['tabs', 'scripting']) {
     if (permissions.includes(permission)) fail(`public build requests "${permission}"`);
   }
   for (const marker of PRIVATE_MARKERS) {
@@ -52,8 +55,8 @@ if (variant === 'public') {
   }
   console.log(`variant check ok: public build carries none of ${PRIVATE_MARKERS.join(', ')}`);
 } else {
-  for (const permission of PRIVATE_PERMISSIONS) {
-    if (!permissions.includes(permission)) fail(`contract build is missing the "${permission}" permission`);
+  if (!hosts.some(host => host.includes(PRIVATE_HOST_MARKER))) {
+    fail(`contract build has no host permission for the board (expected one containing "${PRIVATE_HOST_MARKER}")`);
   }
   const integration = entries
     .filter(name => name !== 'manifest.json')
@@ -62,7 +65,7 @@ if (variant === 'public') {
       return PRIVATE_MARKERS.some(marker => text.includes(marker));
     });
   if (!integration) fail('contract build contains no file (other than the manifest name) that talks to oto-contract');
-  console.log(`variant check ok: contract build carries ${PRIVATE_PERMISSIONS.join(' + ')} and ${integration}`);
+  console.log(`variant check ok: contract build grants the board host and carries ${integration}`);
 }
 
 if (!manifest.version) fail('manifest has no version');
