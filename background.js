@@ -61,6 +61,8 @@ import {
   buildSingleBulletRewritePrompt, // Builds the prompt to regenerate a single bullet
   buildCustomBulletPrompt,
   buildRewriteTextPrompt, // Rewrites one profile text field from the user's own instruction // Builds the prompt to create a new bullet from a description
+  buildFactExtractionPrompt,   // Reads a job advert and reports only the facts it states
+  normaliseExtractedFacts,     // Drops everything the model made up or answered as "unknown"
   buildTestPrompt,          // Builds a minimal "ping" prompt used to validate AI connectivity
   DEFAULT_MODEL,        // Fallback model identifier when the user has not configured one
   DEFAULT_TEMPERATURE,  // Fallback temperature value (typically 0 or 0.7)
@@ -1164,6 +1166,30 @@ const handlers = {
     });
     return result.trim();
   },
+
+  /**
+   * INTEGRATION_AI_FACTS — read the advert the user is looking at and report the facts it states.
+   *
+   * The caller is a build-time overlay (docs/build-variants.md); the public build carries the
+   * handler and nothing calls it. Temperature 0 and a strict prompt, because this is extraction,
+   * not writing: anything the advert does not say must come back empty, and
+   * `normaliseExtractedFacts` throws away the model's ways of saying "I do not know" so a
+   * correction is never saved on the strength of a guess.
+   */
+  'INTEGRATION_AI_FACTS': async (msg) => {
+    const settings = await getSettings();
+    if (!settings.apiKey) throw new Error('No API key configured — add one in Settings.');
+    const text = String(msg.text || '');
+    if (!text.trim()) throw new Error('this page has no readable text to analyse.');
+    const messages = buildFactExtractionPrompt({ title: msg.title, url: msg.url, text });
+    const reply = await callAI(settings.provider, settings.apiKey, messages, {
+      model: settings.model,
+      temperature: 0,
+      maxTokens: 700
+    });
+    return normaliseExtractedFacts(parseJSONResponse(reply));
+  },
+
 
   'REWRITE_SINGLE_BULLET': async (msg) => {
     const settings = await getSettings();
