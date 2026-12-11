@@ -1178,7 +1178,7 @@ const handlers = {
    */
   'INTEGRATION_AI_FACTS': async (msg) => {
     const settings = await getSettings();
-    if (!settings.apiKey) throw new Error('No API key configured — add one in Settings.');
+    if (!settings.apiKey) throw new Error('No API key in this build — open Settings and add one. Each build keeps its own settings, so a key entered in the other build does not carry over.');
     const text = String(msg.text || '');
     if (!text.trim()) throw new Error('this page has no readable text to analyse.');
     const messages = buildFactExtractionPrompt({ title: msg.title, url: msg.url, text });

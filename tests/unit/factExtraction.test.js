@@ -16,6 +16,7 @@ describe('buildFactExtractionPrompt', () => {
     expect(messages[0].content).toContain(FACT_KEYS.join(', '));
     expect(FACT_KEYS).toEqual([
       'employer',
+      'company',
       'city',
       'country',
       'job_reference',
@@ -43,6 +44,7 @@ describe('normaliseExtractedFacts', () => {
   it('keeps only the facts that were stated', () => {
     const { facts, filled } = normaliseExtractedFacts({
       employer: '  Recruiting Ltd ',
+      company: 'Acme Bank',
       city: 'Berlin',
       country: 'de',
       job_reference: '548384e1',
@@ -53,11 +55,19 @@ describe('normaliseExtractedFacts', () => {
       timezone_local: 'Europe/Berlin',
       invented_by_the_model: 'drop me',
     });
-    expect(filled).toBe(9);
+    expect(filled).toBe(10);
     expect(facts.employer).toBe('Recruiting Ltd');
+    expect(facts.company).toBe('Acme Bank');
     expect(facts.country).toBe('DE');
     expect(facts.employment_type).toBe('contract');
     expect(facts).not.toHaveProperty('invented_by_the_model');
+  });
+
+  it('keeps the agency and the end client apart', () => {
+    // The employer is who hires him (agency or umbrella); the company is who he would work for.
+    const { facts } = normaliseExtractedFacts({ employer: 'Hays', company: 'Acme Bank' });
+    expect(facts.employer).toBe('Hays');
+    expect(facts.company).toBe('Acme Bank');
   });
 
   it('drops every way a model says "I do not know"', () => {

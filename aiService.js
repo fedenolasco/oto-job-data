@@ -1787,6 +1787,7 @@ function buildTestPrompt() {
  */
 const FACT_KEYS = [
   'employer',
+  'company',
   'city',
   'country',
   'job_reference',
@@ -1813,11 +1814,12 @@ function buildFactExtractionPrompt(job) {
     'Return ONLY a JSON object, no prose and no markdown fences.',
     `The object has exactly these keys: ${FACT_KEYS.join(', ')}.`,
     'Use null for every fact the advert does not state. Do not guess, infer or round.',
-    'employer: the hiring company as written. If the page only names a staffing agency, use the agency.',
+    'employer: the organisation that hires — agency, umbrella company or the client itself, as written.',
+    'company: the end client he would actually work for, ONLY when the advert names a different one from employer. null when they are the same.',
     'city: the city or town, without the country.',
     'country: ISO 3166-1 alpha-2 (two letters, e.g. DE, GB, IE). null unless the advert names or clearly implies one country.',
     'job_reference: the reference or requisition id the advert publishes. null if it publishes none.',
-    'rate_text: the pay exactly as the advert words it (e.g. "€750/day", "£600 per day", "90/hour"). null if it states no pay.',
+    'rate_text: the pay exactly as the advert words it (e.g. "€750/day", "£600 per day", "90/hour"), keeping the currency as written. null if it states no pay.',
     'posted_at: YYYY-MM-DD, only when the advert states a date.',
     'commitment: how much of the week it asks for, e.g. "3 days", "20 hours", "full time".',
     'employment_type: one of contract, permanent, part_time — null if the advert does not say.',
