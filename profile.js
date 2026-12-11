@@ -1941,6 +1941,22 @@ function updateSlotButtons() {
   });
   // Populate the rename input with the active slot's current name
   document.getElementById('slotNameInput').value = slotNames[activeSlot] || '';
+  // Target list for "Copy this profile to": every slot except the active one
+  const target = document.getElementById('copySlotTarget');
+  if (target) {
+    const previous = target.value;
+    target.innerHTML = '';
+    for (let slot = 0; slot < 3; slot += 1) {
+      if (slot === activeSlot) continue;
+      const label = slotNames[slot] || `Resume ${slot + 1}`;
+      const option = document.createElement('option');
+      option.value = String(slot);
+      // Say plainly whether the copy will overwrite something
+      option.textContent = `${label}${profileSlots[slot] ? ' (has data — will be replaced)' : ' (empty)'}`;
+      target.appendChild(option);
+    }
+    if (previous && target.querySelector(`option[value="${previous}"]`)) target.value = previous;
+  }
 }
 
 /**
@@ -2023,6 +2039,43 @@ document.getElementById('saveSlotNameBtn').addEventListener('click', async () =>
   await chrome.storage.local.set({ slotNames });
   updateSlotButtons();
   showToast('Profile renamed.');
+});
+
+/**
+ * Copies the active profile into another slot, then switches to it.
+ *
+ * Why this exists: switching to an empty slot blanks the form, so starting a second
+ * version from an existing profile previously meant retyping every field. Building a
+ * tailored variant is the common case — same person, different emphasis — so the copy
+ * is the starting point, not a blank page.
+ *
+ * The copy is a deep clone: editing the new slot afterwards never touches the original.
+ */
+document.getElementById('copySlotBtn').addEventListener('click', async () => {
+  const targetSlot = parseInt(document.getElementById('copySlotTarget').value, 10);
+  if (Number.isNaN(targetSlot) || targetSlot === activeSlot) return;
+
+  // Snapshot first: the form may hold edits that were never saved to the slot.
+  syncCurrentProfileFromForm();
+  profileSlots[activeSlot] = JSON.parse(JSON.stringify(profileData));
+
+  const targetLabel = slotNames[targetSlot] || `Resume ${targetSlot + 1}`;
+  if (profileSlots[targetSlot]) {
+    const confirmed = confirm(
+      `${targetLabel} already has a profile. Replace it with a copy of ` +
+        `${slotNames[activeSlot] || `Resume ${activeSlot + 1}`}? This cannot be undone.`,
+    );
+    if (!confirmed) return;
+  }
+
+  profileSlots = JMProfileSlots.copyProfileToSlot(profileSlots, activeSlot, targetSlot);
+  await chrome.storage.local.set({ profileSlots });
+  updateSlotButtons();
+
+  // Switch to the copy so the next edit lands in the slot the user is about to work on.
+  const targetButton = document.querySelector(`.profile-slot-btn[data-slot="${targetSlot}"]`);
+  if (targetButton) targetButton.click();
+  showToast(`Copied to ${targetLabel}. Edit it, then Save Profile.`);
 });
 
 // ─── Stats dashboard ──────────────────────────────────────────────────────────
