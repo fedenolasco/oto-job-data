@@ -35,6 +35,11 @@ FILES=(
   icons
   lib
   libs
+  # Ships inside the package on purpose (decided 2026-12-11): the zip is
+  # self-contained, so a reviewer or a user who opens it finds the policy it
+  # describes. The hosted copy under GitHub Pages is the one users see, and the
+  # two can differ between a docs commit and the next release — that window is
+  # accepted, not accidental.
   docs/privacy-policy.html
 )
 
