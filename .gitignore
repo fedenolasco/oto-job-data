@@ -11,3 +11,8 @@ docs/superpowers/
 
 # Build output — the store upload is built by scripts/package.sh, not committed.
 dist/
+
+# Packaging keys and backups must never be committed.
+*.pem
+*.crx
+jobmatchai-backup-*.json

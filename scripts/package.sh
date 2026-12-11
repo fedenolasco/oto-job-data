@@ -1,25 +1,49 @@
 #!/usr/bin/env bash
-# Build the Chrome Web Store upload from the working tree.
+# Build a Chrome upload from this tree.
+#
+#   npm run package                    # public build  -> dist/jobmatchai-<version>.zip
+#   scripts/package.sh --overlay ../oto-contract/extension-overlay --label contract
+#                                      # private build -> dist/jobmatchai-<version>-contract.zip
 #
 # The file list is explicit rather than "everything except .git": a store package
 # that silently gains a file (a test, a screenshot, a stray zip) is how a review
-# submission ends up containing something nobody meant to publish. Anything new
-# that must ship is added here on purpose.
+# submission ends up containing something nobody meant to publish.
 #
-#   npm run package            # -> dist/jobmatchai-<version>.zip
-#   VERSION=1.0.8 npm run package   # refuses: the version lives in package.json
+# AN OVERLAY IS A PRIVATE VARIANT, COMPOSED AT BUILD TIME. It lives in a private
+# repository and is never committed here, so the public artefact cannot contain a
+# private endpoint, a token header or the permissions that reach them. An overlay is:
 #
-# The version is read from package.json after sync-version has made manifest.json
-# agree with it, and the manifest inside the zip is checked against both.
+#   <overlay>/files/…                 files copied over the built extension
+#   <overlay>/manifest.fragment.json  permissions/hosts/name/key merged into manifest.json
+#
+# Both artefacts are then checked by scripts/check-variant.mjs: the build fails if
+# the public zip carries a private marker, or the private zip is missing them.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+OVERLAY=""
+LABEL=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --overlay) OVERLAY="${2:?--overlay needs a directory}"; shift 2 ;;
+    --label)   LABEL="${2:?--label needs a value}";          shift 2 ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+
+if [[ -n "$OVERLAY" && ! -d "$OVERLAY" ]]; then
+  echo "overlay not found: $OVERLAY" >&2
+  exit 1
+fi
+if [[ -n "$OVERLAY" && -z "$LABEL" ]]; then
+  LABEL="variant"
+fi
+
 node scripts/sync-version.mjs
 
 VERSION=$(node -p 'require("./package.json").version')
-OUT_DIR="dist"
-OUT="$OUT_DIR/jobmatchai-$VERSION.zip"
 
 # Everything the extension loads at runtime, and nothing else.
 FILES=(
@@ -53,21 +77,53 @@ if ((${#missing[@]})); then
   exit 1
 fi
 
+# Build in a staging directory so an overlay can be composed in without ever
+# touching the working tree — the tree stays the public product.
+STAGE=$(mktemp -d)
+trap 'rm -rf "$STAGE"' EXIT
+for path in "${FILES[@]}"; do
+  mkdir -p "$STAGE/$(dirname "$path")"
+  cp -R "$path" "$STAGE/$(dirname "$path")/"
+done
+
+if [[ -n "$OVERLAY" ]]; then
+  if [[ -d "$OVERLAY/files" ]]; then
+    cp -R "$OVERLAY/files/." "$STAGE/"
+  fi
+  if [[ -f "$OVERLAY/manifest.fragment.json" ]]; then
+    node scripts/merge-manifest.mjs "$STAGE/manifest.json" "$OVERLAY/manifest.fragment.json" "$STAGE/manifest.json"
+  fi
+fi
+
+# The version must agree in three places: package.json, the staged manifest, and the
+# manifest inside the finished archive (checked below).
+STAGED=$(node -p "require('$STAGE/manifest.json').version")
+if [[ "$STAGED" != "$VERSION" ]]; then
+  echo "staged manifest says $STAGED, package.json says $VERSION — refusing to ship" >&2
+  exit 1
+fi
+
+OUT_DIR="dist"
+OUT="$OUT_DIR/jobmatchai-$VERSION${LABEL:+-$LABEL}.zip"
 mkdir -p "$OUT_DIR"
 rm -f "$OUT"
-# -X drops extra attributes for a stable archive; -D omits directory entries the store does not need.
-zip -q -X -D -r "$OUT" "${FILES[@]}"
+# -X drops extra attributes; -D omits directory entries the store does not need.
+(cd "$STAGE" && zip -q -X -D -r "$OLDPWD/$OUT" . -x '.*')
 
-# Prove the archive is what we think: version agreement, and the runtime files present.
+# Prove the archive is what we think: version agreement, then the variant check.
 INNER=$(unzip -p "$OUT" manifest.json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).version))')
 if [[ "$INNER" != "$VERSION" ]]; then
   echo "manifest inside $OUT says $INNER, package.json says $VERSION — refusing to ship" >&2
   exit 1
 fi
 
+VARIANT=$([[ -n "$OVERLAY" ]] && echo contract || echo public)
+node scripts/check-variant.mjs "$OUT" "$VARIANT"
+
 COUNT=$(unzip -Z1 "$OUT" | grep -vc '/$' || true)
 echo "built $OUT"
-echo "  version  $VERSION (package.json = manifest.json = manifest in zip)"
+echo "  variant  $VARIANT${LABEL:+ ($LABEL)}"
+echo "  version  $VERSION (package.json = staged manifest = manifest in zip)"
 echo "  files    $COUNT"
 echo "  size     $(stat -c%s "$OUT") bytes"
 echo "  sha256   $(sha256sum "$OUT" | cut -d' ' -f1)"

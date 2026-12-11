@@ -622,6 +622,22 @@
     }
     .muted-link:hover { text-decoration: underline; }
     #sModelCustom { margin-top: 6px; }
+  
+    /* ── AI rewrite controls ─────────────────────────────────────── */
+    .rewrite-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+    .rewrite-bar .rw-prompt { flex: 1 1 240px; margin-bottom: 0; font-size: 12px; padding: 6px 8px; }
+    .rewrite-bar .rw-status { font-size: 11px; color: #64748b; }
+    .rewrite-bar .rw-status.error { color: #b91c1c; }
+    .rewrite-bar .rw-status.working::before {
+      content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px;
+      border: 2px solid #cbd5e1; border-top-color: #2563eb; border-radius: 50%;
+      animation: rw-spin 0.7s linear infinite; vertical-align: -1px;
+    }
+    @keyframes rw-spin { to { transform: rotate(360deg); } }
+    .rw-compare-panel { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+    .rw-compare-panel > div { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px; }
+    .rw-compare-panel h5 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #64748b; }
+    .rw-compare-panel pre { margin: 0; white-space: pre-wrap; font-family: inherit; font-size: 12px; color: #1e293b; }
   </style>
 </head>
 <body>
@@ -662,6 +678,15 @@
           <input type="text" id="slotNameInput" placeholder="Name this profile, e.g. Software Engineer…" style="margin-bottom:0;flex:1;">
           <button class="btn btn-secondary btn-sm" id="saveSlotNameBtn">Rename</button>
         </div>
+        <div style="margin-top:8px;display:flex;gap:8px;align-items:center;">
+          <label for="copySlotTarget" style="font-size:12px;color:#64748b;white-space:nowrap;">Copy this profile to</label>
+          <select id="copySlotTarget" style="margin-bottom:0;flex:1;max-width:220px;"></select>
+          <button class="btn btn-secondary btn-sm" id="copySlotBtn">Copy</button>
+        </div>
+        <p style="font-size:11px;color:#94a3b8;margin:6px 0 0;">
+          Copies everything in the active profile — details, skills, experience and the parsed resume — into another
+          slot, then switches to it so you can tailor it there. Both copies are independent afterwards.
+        </p>
       </div>
 
       <div class="card">
@@ -691,6 +716,7 @@
         </div>
         <label>Professional Summary</label>
         <textarea id="pSummary" rows="3"></textarea>
+        <div id="summaryRewriteSlot"></div>
       </div>
 
       <div class="card">
@@ -842,6 +868,18 @@
         <button class="btn btn-secondary" id="saveSettingsBtn" style="margin-left:8px;">Save Settings</button>
         <div class="test-result" id="testResult"></div>
       </div>
+      <div class="card" style="margin-top:16px;">
+        <h2>Backup &amp; Restore</h2>
+        <p style="color:#64748b;font-size:13px;margin-bottom:12px;">
+          Export everything this extension stores — profile, Q&amp;A answers, saved and applied jobs, settings and
+          API keys — to a single JSON file. Import it after a reinstall, after moving the extension's folder, or on
+          another machine. <strong>The file contains your API keys: keep it private.</strong>
+        </p>
+        <button class="btn btn-secondary" id="exportDataBtn">Export all data</button>
+        <label class="btn btn-secondary" for="importDataInput" style="margin-left:8px;display:inline-block;">Import data…</label>
+        <input type="file" id="importDataInput" accept="application/json,.json" hidden>
+        <div class="test-result" id="backupResult"></div>
+      </div>
     </div>
   </div>
 
@@ -850,6 +888,11 @@
   <script src="libs/pdf.min.js"></script>
   <script src="libs/mammoth.browser.min.js"></script>
   <script src="libs/jszip.min.js"></script>
+  <script src="lib/geoData.js"></script>
+  <script src="lib/qaMigration.js"></script>
+  <script src="lib/backupData.js"></script>
+  <script src="lib/profileSlots.js"></script>
+  <script src="lib/rewriteState.js"></script>
   <script src="profile.js"></script>
 </body>
 </html>

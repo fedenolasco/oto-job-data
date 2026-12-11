@@ -59,7 +59,8 @@ import {
   buildCoverLetterPrompt,   // Builds the prompt that writes a tailored cover letter
   buildBulletRewritePrompt, // Builds the prompt that rewrites resume bullets to target a specific JD
   buildSingleBulletRewritePrompt, // Builds the prompt to regenerate a single bullet
-  buildCustomBulletPrompt, // Builds the prompt to create a new bullet from a description
+  buildCustomBulletPrompt,
+  buildRewriteTextPrompt, // Rewrites one profile text field from the user's own instruction // Builds the prompt to create a new bullet from a description
   buildTestPrompt,          // Builds a minimal "ping" prompt used to validate AI connectivity
   DEFAULT_MODEL,        // Fallback model identifier when the user has not configured one
   DEFAULT_TEMPERATURE,  // Fallback temperature value (typically 0 or 0.7)
@@ -1152,6 +1153,18 @@ const handlers = {
 
   'REWRITE_BULLETS': (msg) => handleRewriteBullets(msg.jobDescription, msg.missingSkills),
 
+  'REWRITE_TEXT': async (msg) => {
+    const settings = await getSettings();
+    if (!settings.apiKey) throw new Error('No API key configured.');
+    const messages = buildRewriteTextPrompt(msg.kind, msg.original, msg.instruction, msg.context);
+    const result = await callAI(settings.provider, settings.apiKey, messages, {
+      model: settings.model,
+      temperature: 0.4,
+      maxTokens: 1024
+    });
+    return result.trim();
+  },
+
   'REWRITE_SINGLE_BULLET': async (msg) => {
     const settings = await getSettings();
     if (!settings.apiKey) throw new Error('No API key configured.');
@@ -1207,7 +1220,66 @@ const handlers = {
     return { success: true };
   },
 
+  /**
+   * OPEN_OPTIONS_PAGE — opens this build's options page from a content script.
+   *
+   * `chrome.runtime.openOptionsPage()` is not exposed to content scripts, so a panel block
+   * that calls it does nothing at all and reports nothing: the click lands, the API is
+   * undefined, and the user is left pressing a dead link. The service worker can do it.
+   *
+   * Narrow on purpose: the page is read from the manifest, never from the caller, and a
+   * build with no options page refuses rather than opening anything else.
+   */
+  'OPEN_OPTIONS_PAGE': async () => {
+    const page = chrome.runtime.getManifest().options_ui && chrome.runtime.getManifest().options_ui.page;
+    if (!page) throw new Error('this build has no options page');
+    await chrome.tabs.create({ url: chrome.runtime.getURL(page) });
+    return { opened: page };
+  },
+
   'GET_PROVIDERS': (msg) => PROVIDERS,
+
+  /**
+   * INTEGRATION_FETCH — the only network door an integration may use.
+   *
+   * A content script's `fetch` is subject to the page's CORS, so an integration that
+   * called its own service directly would be blocked before it sent anything (the
+   * board's token route deliberately sends no CORS headers). This handler performs the
+   * call in the extension's context instead.
+   *
+   * It is deliberately narrow: http(s) only, and only origins the extension actually
+   * holds permission for. A page cannot reach this handler — `chrome.runtime` messages
+   * are not exposed to pages — and an integration cannot use it to reach a host the
+   * user never granted.
+   */
+  'INTEGRATION_FETCH': async (msg) => {
+    let url;
+    try {
+      url = new URL(String(msg.url || ''));
+    } catch (e) {
+      throw new Error(`integration fetch: not a URL — ${msg.url}`);
+    }
+    if (!/^https?:$/.test(url.protocol)) {
+      throw new Error('integration fetch: only http(s) is allowed');
+    }
+    const pattern = `${url.origin}/*`;
+    // contains() also answers true for a broad optional grant the user accepted.
+    const granted = await chrome.permissions.contains({ origins: [pattern] });
+    if (!granted) {
+      throw new Error(`integration fetch: no host permission for ${url.origin}`);
+    }
+    const init = msg.init && typeof msg.init === 'object' ? msg.init : {};
+    const headers = { Accept: 'application/json', ...(init.headers || {}) };
+    const response = await fetch(url.toString(), { ...init, headers });
+    const text = await response.text();
+    let body = {};
+    try {
+      body = text ? JSON.parse(text) : {};
+    } catch (e) {
+      body = { detail: text.slice(0, 300) };
+    }
+    return { ok: response.ok, status: response.status, body };
+  },
 
   // ── Tab forwarding ─────────────────────────────────────────────────────
   // The popup cannot directly address content scripts (it does not have a

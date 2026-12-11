@@ -154,33 +154,50 @@
   }
 
   // ─── Theme management ────────────────────────────────────────────
-  // Themes: 'blue' (default), 'dark', 'warm'
+  // Themes: 'otomuzo' (default), 'blue', 'dark', 'warm'
+  //
+  // 'otomuzo' is the house skin: the olive/lime palette of the OTØ tools, a dark surface and the
+  // mark as its own icon — a glyph, not an emoji, so it reads as a brand rather than a mood.
 
-  const THEME_ORDER = ['blue', 'dark', 'warm'];
+  const THEME_ORDER = ['otomuzo', 'blue', 'dark', 'warm'];
+  const DEFAULT_THEME = 'otomuzo';
+  const THEME_NAMES = {
+    blue: 'Ocean Blue',
+    dark: 'Dark Mode',
+    warm: 'Warm Amber',
+    otomuzo: 'Otomuzo'
+  };
   const THEME_FAB_COLORS = {
     blue: { bg: '#3b82f6', shadow: 'rgba(59,130,246,0.4)' },
     dark: { bg: '#1e3a5f', shadow: 'rgba(30,58,95,0.4)' },
-    warm: { bg: '#d97706', shadow: 'rgba(217,119,6,0.4)' }
+    warm: { bg: '#d97706', shadow: 'rgba(217,119,6,0.4)' },
+    otomuzo: { bg: '#cddc39', shadow: 'rgba(205,220,57,0.35)' }
   };
-  // Next theme's primary color shown inside the toggle button
-  const THEME_ICONS = { blue: '\u2600\uFE0F', dark: '\uD83C\uDF19', warm: '\uD83C\uDF3B' };
-  let _currentTheme = 'blue';
+  // The icon shown inside the toggle is the CURRENT theme's mark
+  const THEME_ICONS = {
+    blue: '\u2600\uFE0F',
+    dark: '\uD83C\uDF19',
+    warm: '\uD83C\uDF3B',
+    otomuzo: '\u00D8' // OTØ — the house mark, drawn as a glyph
+  };
+  let _currentTheme = DEFAULT_THEME;
 
   /**
    * Applies the given theme to the panel and FAB toggle button.
-   * @param {string} theme - 'blue', 'dark', or 'warm'
+   * @param {string} theme - 'otomuzo' (default), 'blue', 'dark' or 'warm'
    */
   function applyTheme(theme) {
     _currentTheme = theme;
     const panel = shadowRoot && shadowRoot.getElementById('jm-panel');
     if (panel) {
-      panel.classList.remove('theme-dark', 'theme-warm');
+      panel.classList.remove('theme-dark', 'theme-warm', 'theme-otomuzo');
       if (theme === 'dark') panel.classList.add('theme-dark');
       if (theme === 'warm') panel.classList.add('theme-warm');
+      if (theme === 'otomuzo') panel.classList.add('theme-otomuzo');
     }
     // Update FAB toggle button colors
     if (toggleBtnRef) {
-      const colors = THEME_FAB_COLORS[theme] || THEME_FAB_COLORS.blue;
+      const colors = THEME_FAB_COLORS[theme] || THEME_FAB_COLORS[DEFAULT_THEME];
       toggleBtnRef.style.background = colors.bg;
       toggleBtnRef.style.boxShadow = `0 4px 12px ${colors.shadow}`;
     }
@@ -188,10 +205,9 @@
     if (shadowRoot) {
       const themeBtn = shadowRoot.getElementById('jmThemeToggle');
       if (themeBtn) {
-        themeBtn.textContent = THEME_ICONS[theme] || THEME_ICONS.blue;
+        themeBtn.textContent = THEME_ICONS[theme] || THEME_ICONS[DEFAULT_THEME];
         const nextIdx = (THEME_ORDER.indexOf(theme) + 1) % THEME_ORDER.length;
-        const nextName = THEME_ORDER[nextIdx] === 'blue' ? 'Ocean Blue' : THEME_ORDER[nextIdx] === 'dark' ? 'Dark Mode' : 'Warm Amber';
-        themeBtn.title = `Switch to ${nextName}`;
+        themeBtn.title = `Switch to ${THEME_NAMES[THEME_ORDER[nextIdx]] || THEME_ORDER[nextIdx]}`;
       }
     }
   }
@@ -215,7 +231,7 @@
   async function loadTheme() {
     try {
       const result = await chrome.storage.local.get('jm_theme');
-      const theme = result.jm_theme || 'blue';
+      const theme = result.jm_theme || DEFAULT_THEME;
       if (THEME_ORDER.includes(theme)) {
         applyTheme(theme);
       }
@@ -232,6 +248,56 @@
    * Creates the side panel Shadow DOM, injects styles and HTML, and wires events.
    * Called once on first use (lazy init — not on script inject).
    */
+  // ── Integration mount point ───────────────────────────────────────────────
+  // A build-time overlay (docs/build-variants.md) adds its own content script, which
+  // runs in this same isolated world and mounts here. The public build has no such
+  // script, so the slot stays hidden. Callbacks registered before the panel exists are
+  // queued and flushed when it is created.
+  if (!globalThis.JMIntegration) {
+    globalThis.JMIntegration = {
+      // Interface version. An integration written against a different one must refuse
+      // loudly rather than fail quietly in a panel the user is looking at.
+      apiVersion: 1,
+      _pending: [],
+      _slot: null,
+      _extract: null,
+      mount(callback) {
+        if (typeof callback !== 'function') return;
+        if (this._slot) {
+          try {
+            callback({ slot: this._slot, extract: this._extract });
+            this._slot.hidden = false;
+          } catch (e) {
+            console.warn('[JobMatch AI] integration mount failed:', e);
+          }
+        } else {
+          this._pending.push(callback);
+        }
+      },
+    };
+  }
+
+  /**
+   * The page facts an integration may need, read with the same extractors the panel
+   * uses. Kept deliberately small: an integration gets the job, not the DOM.
+   */
+  function integrationExtract() {
+    let description = '';
+    let jobId = '';
+    try { description = extractJobDescription() || ''; } catch (_) { /* pages can throw */ }
+    try { jobId = extractJobId() || ''; } catch (_) { /* pages can throw */ }
+    let title = '';
+    try { title = extractJobTitle() || ''; } catch (_) { /* pages can throw */ }
+    return {
+      url: location.href,
+      pageTitle: document.title,
+      title: title || document.title,
+      description,
+      jobId,
+      capturedAt: new Date().toISOString(),
+    };
+  }
+
   function createPanel() {
     const host = document.createElement('div');
     host.id = 'jobmatch-ai-panel-host';
@@ -257,6 +323,8 @@
 
     const panel = document.createElement('div');
     panel.id = 'jm-panel';
+    // Born in the default skin so the first paint is not Ocean Blue while storage answers.
+    panel.classList.add(`theme-${DEFAULT_THEME}`);
     panel.innerHTML = getPanelHTML();
     shadowRoot.appendChild(panel);
 
@@ -272,6 +340,29 @@
       }
     } catch (e) {
       console.warn('[JobMatch AI] dev badge unavailable:', e);
+    }
+
+    // Publish the integration mount point. A build-time overlay adds its own content
+    // script, which runs in this same isolated world and mounts here; the public build
+    // has no such script, so the slot stays hidden. `extract()` hands over the page
+    // readers this file already owns, so an integration never re-implements job parsing.
+    // Flush anything that mounted before the panel existed (an overlay content
+    // script can run before the user opens the panel).
+    const slot = panel.querySelector('#jmIntegrationSlot');
+    const integration = globalThis.JMIntegration;
+    if (integration) {
+      integration._slot = slot;
+      integration._extract = integrationExtract;
+      const pending = integration._pending || [];
+      integration._pending = [];
+      pending.forEach(callback => {
+        try {
+          callback({ slot, extract: integrationExtract });
+          slot.hidden = false;
+        } catch (e) {
+          console.warn('[JobMatch AI] integration mount failed:', e);
+        }
+      });
     }
 
     // Wire up event listeners inside shadow DOM
@@ -330,6 +421,37 @@
         --jm-nav-inactive-text: #94a3b8;
       }
 
+      /* Otomuzo — the house skin: olive-lime accent on the OTØ dark surface. */
+      #jm-panel.theme-otomuzo {
+        --jm-primary: #cddc39;
+        --jm-primary-hover: #b8c62f;
+        --jm-bg: #14171c;
+        --jm-card-bg: #1b1f26;
+        --jm-border: #2c333d;
+        --jm-text: #e7ecf3;
+        --jm-text-secondary: #b9c2cd;
+        --jm-text-muted: #9aa6b4;
+        --jm-tag-bg: #2a331b;
+        --jm-tag-text: #cddc39;
+        --jm-hover-bg: #22272f;
+        --jm-input-bg: #1b1f26;
+        --jm-shadow: rgba(0,0,0,0.45);
+        --jm-nav-inactive-bg: #22272f;
+        --jm-nav-inactive-text: #9aa6b4;
+      }
+      /* Primary buttons carry dark text on lime, not white on lime. */
+      #jm-panel.theme-otomuzo .jm-btn-primary,
+      #jm-panel.theme-otomuzo button.primary {
+        color: #14171c !important;
+        font-weight: 600;
+      }
+      /* The toggle wears the mark: lime text on the dark header, no emoji. */
+      #jm-panel.theme-otomuzo .jm-theme-btn {
+        color: #cddc39 !important;
+        border-color: rgba(205,220,57,0.55) !important;
+        font-weight: 700;
+      }
+
       #jm-panel.theme-warm {
         --jm-primary: #d97706;
         --jm-primary-hover: #b45309;
@@ -385,12 +507,22 @@
       }
       #jm-panel.theme-dark .jm-header { background: #1e3a5f !important; }
       #jm-panel.theme-warm .jm-header { background: #d97706 !important; }
+      /* Header sits one step above the page, not on it: same olive-black family, separated by a
+         hairline, so the title block reads as a header rather than dissolving into the body. */
+      #jm-panel.theme-otomuzo .jm-header {
+        background: #1b1f26 !important;
+        border-bottom: 1px solid #2c333d;
+      }
 
       .jm-header h2 { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; margin: 0; flex: 1; min-width: 0; }
       .jm-header h2 > .jm-icon { font-size: 30px; line-height: 1; flex-shrink: 0; }
       .jm-header .jm-title-text { display: flex; flex-direction: column; min-width: 0; }
       .jm-header .jm-title-text .jm-main-title { font-size: 16px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
       .jm-header .jm-title-text .jm-subtitle { font-size: 10px; font-weight: 400; opacity: 0.75; line-height: 1.2; white-space: nowrap; }
+
+      /* Integration slot — hidden until a build-time integration mounts into it */
+      .jm-integration-slot { padding: 8px 12px; border-bottom: 1px solid var(--jm-border); background: var(--jm-card-bg); }
+      .jm-integration-slot[hidden] { display: none !important; }
 
       /* Dev badge — shown only when the extension is loaded unpacked, so the
          build in front of you names itself instead of requiring a trip to
@@ -1596,6 +1728,9 @@
           <button class="jm-theme-btn" id="jmThemeToggle" title="Switch theme">&#9728;&#65039;</button>
         </div>
       </div>
+      <!-- Integration slot: a mount point for build-time integrations (see docs/build-variants.md).
+           Empty and hidden in the public build; the overlay fills it and nothing else changes. -->
+      <div class="jm-integration-slot" id="jmIntegrationSlot" hidden></div>
       <div class="jm-nav">
         <button class="jm-nav-btn" data-nav="profile">Profile</button>
         <button class="jm-nav-btn" data-nav="qa">Q&A</button>

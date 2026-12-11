@@ -54,3 +54,25 @@ npm run package        # dist/jobmatchai-<version>.zip, verified from inside the
 ```
 
 `package.json` is the version of record; `scripts/sync-version.mjs` copies it into `manifest.json`.
+
+## Where your data lives, and how not to lose it
+
+Everything is in `chrome.storage.local` under the extension's ID — profile, Q&A answers, saved and applied jobs,
+AI settings **including your API keys**.
+
+**The ID is now pinned.** `manifest.json` carries a `key`, so the ID is
+`nalpnbpanmdjbjdeblkfoehdmbpijogj` no matter which folder the extension is loaded from — moving, renaming or
+re-extracting the folder no longer looks like data loss. The matching private key is **not** in this repository; it
+lives at `~/.local/state/jobmatchai/dev-key.pem` (mode 600) and is only needed to build a signed `.crx`.
+
+| action | data |
+|---|---|
+| ↻ Reload, or replace files in the same folder | kept |
+| Extract a new build into a *different* folder (ID pinned) | kept |
+| **Remove** the extension from `chrome://extensions` | **deleted by Chrome** |
+| Update from the Web Store | kept |
+
+**Export before anything risky.** Settings → *Backup & Restore* → **Export all data** writes one JSON file with every
+key above. **Import data…** restores it, and refuses files that are not backups, backups from a newer format, and
+sections it does not recognise. The export contains your API keys: keep it private, and note `*.pem` and
+`jobmatchai-backup-*.json` are gitignored.

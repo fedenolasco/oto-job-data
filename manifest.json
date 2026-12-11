@@ -2,6 +2,7 @@
   "manifest_version": 3,
   "name": "JobMatch AI – Smart Resume & Job Analyzer",
   "version": "1.0.7",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvmKdNvSqrvUA2A43pN33aKH+5Jzt4fAAQ3aPLwLdLXduas3l4URUJAyCYbyJm2YIEPvsyRkd3nK3ZnX376eYREI9Nh77MrHESNXVOUUNOE7kv/ixyr0++orMQB+uVohOW6yu3R4j/owBV3L1PYRiyvFNZU9Ztk1yQMphbXhIcJ0jV38uqE3PVTk4q9tpzMQeYOkTq6X8lhqd40QZdAYLD7QmRJulu5lbbRSvCQAxKrcK76rXJAyH/5bWSJi7XGb7HN8pkUZnhMu+z9vr/+gNs7O7i/lNvIvxOkyLSeK+vutkmOKUq6uJOyR96yN4oSl6JLByDlaUN7PmpxdT2AwQfQIDAQAB",
   "description": "Analyze job postings against your resume using AI. Get match scores, skill gap analysis, and auto-fill applications.",
   "permissions": [
     "storage",
@@ -43,9 +44,19 @@
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["lib/urlKey.js", "lib/fieldFilter.js", "lib/visaPhrases.js", "directFill.js", "content.js"],
-      "css": ["styles.css"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "lib/urlKey.js",
+        "lib/fieldFilter.js",
+        "lib/visaPhrases.js",
+        "directFill.js",
+        "content.js"
+      ],
+      "css": [
+        "styles.css"
+      ],
       "run_at": "document_idle",
       "all_frames": true
     }
@@ -58,7 +69,9 @@
         "libs/mammoth.browser.min.js",
         "libs/jszip.min.js"
       ],
-      "matches": ["<all_urls>"]
+      "matches": [
+        "<all_urls>"
+      ]
     }
   ],
   "icons": {
