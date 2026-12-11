@@ -154,12 +154,13 @@
   }
 
   // ─── Theme management ────────────────────────────────────────────
-  // Themes: 'blue' (default), 'dark', 'warm', 'otomuzo'
+  // Themes: 'otomuzo' (default), 'blue', 'dark', 'warm'
   //
   // 'otomuzo' is the house skin: the olive/lime palette of the OTØ tools, a dark surface and the
   // mark as its own icon — a glyph, not an emoji, so it reads as a brand rather than a mood.
 
-  const THEME_ORDER = ['blue', 'dark', 'warm', 'otomuzo'];
+  const THEME_ORDER = ['otomuzo', 'blue', 'dark', 'warm'];
+  const DEFAULT_THEME = 'otomuzo';
   const THEME_NAMES = {
     blue: 'Ocean Blue',
     dark: 'Dark Mode',
@@ -179,11 +180,11 @@
     warm: '\uD83C\uDF3B',
     otomuzo: '\u00D8' // OTØ — the house mark, drawn as a glyph
   };
-  let _currentTheme = 'blue';
+  let _currentTheme = DEFAULT_THEME;
 
   /**
    * Applies the given theme to the panel and FAB toggle button.
-   * @param {string} theme - 'blue', 'dark', or 'warm'
+   * @param {string} theme - 'otomuzo' (default), 'blue', 'dark' or 'warm'
    */
   function applyTheme(theme) {
     _currentTheme = theme;
@@ -196,7 +197,7 @@
     }
     // Update FAB toggle button colors
     if (toggleBtnRef) {
-      const colors = THEME_FAB_COLORS[theme] || THEME_FAB_COLORS.blue;
+      const colors = THEME_FAB_COLORS[theme] || THEME_FAB_COLORS[DEFAULT_THEME];
       toggleBtnRef.style.background = colors.bg;
       toggleBtnRef.style.boxShadow = `0 4px 12px ${colors.shadow}`;
     }
@@ -204,7 +205,7 @@
     if (shadowRoot) {
       const themeBtn = shadowRoot.getElementById('jmThemeToggle');
       if (themeBtn) {
-        themeBtn.textContent = THEME_ICONS[theme] || THEME_ICONS.blue;
+        themeBtn.textContent = THEME_ICONS[theme] || THEME_ICONS[DEFAULT_THEME];
         const nextIdx = (THEME_ORDER.indexOf(theme) + 1) % THEME_ORDER.length;
         themeBtn.title = `Switch to ${THEME_NAMES[THEME_ORDER[nextIdx]] || THEME_ORDER[nextIdx]}`;
       }
@@ -230,7 +231,7 @@
   async function loadTheme() {
     try {
       const result = await chrome.storage.local.get('jm_theme');
-      const theme = result.jm_theme || 'blue';
+      const theme = result.jm_theme || DEFAULT_THEME;
       if (THEME_ORDER.includes(theme)) {
         applyTheme(theme);
       }
@@ -322,6 +323,8 @@
 
     const panel = document.createElement('div');
     panel.id = 'jm-panel';
+    // Born in the default skin so the first paint is not Ocean Blue while storage answers.
+    panel.classList.add(`theme-${DEFAULT_THEME}`);
     panel.innerHTML = getPanelHTML();
     shadowRoot.appendChild(panel);
 
