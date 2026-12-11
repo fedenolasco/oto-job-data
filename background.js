@@ -1295,18 +1295,57 @@ async function forwardToActiveTab(message, options) {
 // TOGGLE_PANEL message directly to the active tab's content script, giving
 // users a single-click toggle for the side panel.
 
-chrome.action.onClicked.addListener(async (tab) => {
-  if (tab.id) {
-    try {
-      // Target the top frame explicitly (frameId 0). Without this, the
-      // message broadcasts to every frame, including sandboxed iframes
-      // (e.g. reCAPTCHA badge) where the panel must not render.
-      await chrome.tabs.sendMessage(tab.id, { type: 'TOGGLE_PANEL' }, { frameId: 0 });
-    } catch (e) {
-      // Content script not loaded on this page (e.g. chrome:// pages)
-    }
+/**
+ * Opens the settings page (profile.html) in a new tab.
+ *
+ * This is the fallback for every surface where the panel cannot exist: chrome://
+ * pages, the Web Store, the PDF viewer, and file:// pages without "Allow access
+ * to file URLs". Landing in Settings is always useful — it is where the API key
+ * is entered — whereas silence reads as a broken extension, which is exactly how
+ * a fresh unpacked load looks when the first click does nothing.
+ */
+async function openSettingsTab() {
+  try {
+    await chrome.tabs.create({ url: chrome.runtime.getURL('profile.html#settings') });
+  } catch (e) {
+    console.warn('[JobMatch AI] could not open settings:', e);
   }
-});
+}
+
+/**
+ * Toggles the panel in a tab, or opens Settings when the tab cannot host it.
+ * @param {chrome.tabs.Tab} tab
+ */
+async function togglePanelOrOpenSettings(tab) {
+  if (!tab || !tab.id) {
+    await openSettingsTab();
+    return;
+  }
+  try {
+    // Target the top frame explicitly (frameId 0). Without this, the
+    // message broadcasts to every frame, including sandboxed iframes
+    // (e.g. reCAPTCHA badge) where the panel must not render.
+    await chrome.tabs.sendMessage(tab.id, { type: 'TOGGLE_PANEL' }, { frameId: 0 });
+  } catch (e) {
+    // No content script on this page: the extension was just (re)loaded, or the
+    // page is out of reach (chrome://, the Web Store, file:// without access).
+    console.info('[JobMatch AI] panel unavailable on this page, opening settings:', e?.message || e);
+    await openSettingsTab();
+  }
+}
+
+chrome.action.onClicked.addListener(togglePanelOrOpenSettings);
+
+// Keyboard shortcut declared in manifest.json ("toggle-panel", Ctrl/Cmd+Shift+K).
+// A shortcut spares the developer a trip to chrome://extensions between reloads,
+// and it works on pages where the toolbar icon is hidden by the page's own UI.
+if (chrome.commands?.onCommand) {
+  chrome.commands.onCommand.addListener(async (command) => {
+    if (command !== 'toggle-panel') return;
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    await togglePanelOrOpenSettings(tab);
+  });
+}
 
 
 // ─── Extension install handler ───────────────────────────────────────────────
