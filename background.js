@@ -1220,6 +1220,23 @@ const handlers = {
     return { success: true };
   },
 
+  /**
+   * OPEN_OPTIONS_PAGE — opens this build's options page from a content script.
+   *
+   * `chrome.runtime.openOptionsPage()` is not exposed to content scripts, so a panel block
+   * that calls it does nothing at all and reports nothing: the click lands, the API is
+   * undefined, and the user is left pressing a dead link. The service worker can do it.
+   *
+   * Narrow on purpose: the page is read from the manifest, never from the caller, and a
+   * build with no options page refuses rather than opening anything else.
+   */
+  'OPEN_OPTIONS_PAGE': async () => {
+    const page = chrome.runtime.getManifest().options_ui && chrome.runtime.getManifest().options_ui.page;
+    if (!page) throw new Error('this build has no options page');
+    await chrome.tabs.create({ url: chrome.runtime.getURL(page) });
+    return { opened: page };
+  },
+
   'GET_PROVIDERS': (msg) => PROVIDERS,
 
   /**
