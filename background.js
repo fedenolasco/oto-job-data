@@ -59,7 +59,8 @@ import {
   buildCoverLetterPrompt,   // Builds the prompt that writes a tailored cover letter
   buildBulletRewritePrompt, // Builds the prompt that rewrites resume bullets to target a specific JD
   buildSingleBulletRewritePrompt, // Builds the prompt to regenerate a single bullet
-  buildCustomBulletPrompt, // Builds the prompt to create a new bullet from a description
+  buildCustomBulletPrompt,
+  buildRewriteTextPrompt, // Rewrites one profile text field from the user's own instruction // Builds the prompt to create a new bullet from a description
   buildTestPrompt,          // Builds a minimal "ping" prompt used to validate AI connectivity
   DEFAULT_MODEL,        // Fallback model identifier when the user has not configured one
   DEFAULT_TEMPERATURE,  // Fallback temperature value (typically 0 or 0.7)
@@ -1151,6 +1152,18 @@ const handlers = {
   'BUILD_COVER_LETTER_FILE': (msg) => handleBuildCoverLetterFile(msg),
 
   'REWRITE_BULLETS': (msg) => handleRewriteBullets(msg.jobDescription, msg.missingSkills),
+
+  'REWRITE_TEXT': async (msg) => {
+    const settings = await getSettings();
+    if (!settings.apiKey) throw new Error('No API key configured.');
+    const messages = buildRewriteTextPrompt(msg.kind, msg.original, msg.instruction, msg.context);
+    const result = await callAI(settings.provider, settings.apiKey, messages, {
+      model: settings.model,
+      temperature: 0.4,
+      maxTokens: 1024
+    });
+    return result.trim();
+  },
 
   'REWRITE_SINGLE_BULLET': async (msg) => {
     const settings = await getSettings();

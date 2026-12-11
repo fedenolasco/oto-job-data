@@ -519,6 +519,146 @@ document.getElementById('certInput').addEventListener('keydown', (e) => {
 /**
  * Clears and re-renders all experience entries from `profileData.experience`.
  */
+
+// ─── AI rewrite (summary, experience and project descriptions) ───────────────
+
+/** Returns the stored rewrite state for one field key, if any. */
+function rewriteMetaFor(key) {
+  return profileData.rewriteMeta ? profileData.rewriteMeta[key] : undefined;
+}
+
+/**
+ * Attaches the rewrite controls to one textarea.
+ *
+ * The rules the product asks for are enforced here, not by convention:
+ *   - the rewrite is produced from the ORIGINAL text, never from a previous rewrite
+ *     (JMRewrite.rewriteSource), so repeated rewrites do not drift;
+ *   - the original is kept until the user explicitly replaces it, which asks first;
+ *   - the user can flip between original and latest at any time, and compare them.
+ *
+ * @param {HTMLTextAreaElement} textarea
+ * @param {string} key        storage key inside profileData.rewriteMeta
+ * @param {string} kind       'summary' | 'experience' | 'project'
+ * @param {Function} getContext  returns { role, company, dates, name } for the prompt
+ * @param {Function} applyText   writes the chosen text back into profileData
+ */
+function attachRewriteBar(textarea, key, kind, getContext, applyText) {
+  if (!textarea) return;
+  const bar = document.createElement('div');
+  bar.className = 'rewrite-bar';
+  bar.innerHTML = `
+    <input type="text" class="rw-prompt" placeholder="How should AI rewrite this? e.g. shorter, more formal, quantified">
+    <button class="btn btn-secondary btn-sm rw-run" type="button">Rewrite with AI</button>
+    <button class="btn btn-sm rw-toggle" type="button" style="display:none"></button>
+    <button class="btn btn-sm rw-compare" type="button" style="display:none">Compare</button>
+    <button class="btn btn-sm rw-overwrite" type="button" style="display:none">Use current as original</button>
+    <span class="rw-status"></span>`;
+  const panel = document.createElement('div');
+  panel.className = 'rw-compare-panel';
+  panel.style.display = 'none';
+  textarea.insertAdjacentElement('afterend', bar);
+  bar.insertAdjacentElement('afterend', panel);
+
+  const promptEl = bar.querySelector('.rw-prompt');
+  const runBtn = bar.querySelector('.rw-run');
+  const toggleBtn = bar.querySelector('.rw-toggle');
+  const compareBtn = bar.querySelector('.rw-compare');
+  const overwriteBtn = bar.querySelector('.rw-overwrite');
+  const statusEl = bar.querySelector('.rw-status');
+
+  const setStatus = (message, extra) => {
+    statusEl.textContent = message || '';
+    statusEl.className = 'rw-status' + (extra ? ` ${extra}` : '');
+  };
+
+  function refresh() {
+    const entry = rewriteMetaFor(key);
+    const hasEntry = !!(entry && (entry.original || entry.latest));
+    toggleBtn.style.display = hasEntry ? '' : 'none';
+    compareBtn.style.display = hasEntry ? '' : 'none';
+    overwriteBtn.style.display = hasEntry ? '' : 'none';
+    toggleBtn.textContent = entry && entry.view === 'original' ? 'Show AI version' : 'Show original';
+    if (entry && entry.prompt && !promptEl.value) promptEl.value = entry.prompt;
+  }
+
+  runBtn.addEventListener('click', async () => {
+    const entry = rewriteMetaFor(key);
+    const source = JMRewrite.rewriteSource(entry, textarea.value);
+    if (!source.trim()) {
+      setStatus('Nothing to rewrite yet — write something first.', 'error');
+      return;
+    }
+    const instruction = promptEl.value.trim();
+    runBtn.disabled = true;
+    setStatus('Working… rewriting from the original', 'working');
+    try {
+      const result = await sendMessage({
+        type: 'REWRITE_TEXT',
+        kind,
+        original: source,
+        instruction,
+        context: getContext(),
+      });
+      const text = (result || '').trim();
+      if (!text) throw new Error('the AI returned an empty rewrite');
+      if (!profileData.rewriteMeta) profileData.rewriteMeta = {};
+      profileData.rewriteMeta[key] = JMRewrite.applyRewrite({ original: source }, text, instruction, new Date());
+      textarea.value = text;
+      applyText(text);
+      markProfileDirty();
+      setStatus('Rewritten — showing the latest version.');
+      refresh();
+    } catch (e) {
+      setStatus(`Rewrite failed: ${e.message}`, 'error');
+    } finally {
+      runBtn.disabled = false;
+    }
+  });
+
+  toggleBtn.addEventListener('click', () => {
+    const entry = rewriteMetaFor(key);
+    if (!entry) return;
+    if (!profileData.rewriteMeta) profileData.rewriteMeta = {};
+    profileData.rewriteMeta[key] = JMRewrite.toggleView(entry);
+    const text = JMRewrite.visibleText(profileData.rewriteMeta[key], textarea.value);
+    textarea.value = text;
+    applyText(text);
+    markProfileDirty();
+    setStatus(profileData.rewriteMeta[key].view === 'original' ? 'Showing the original.' : 'Showing the AI version.');
+    refresh();
+  });
+
+  compareBtn.addEventListener('click', () => {
+    const entry = rewriteMetaFor(key);
+    if (!entry) return;
+    if (panel.style.display === 'none') {
+      panel.innerHTML = `
+        <div><h5>Original</h5><pre>${escapeHTML(entry.original || '')}</pre></div>
+        <div><h5>Latest rewrite</h5><pre>${escapeHTML(entry.latest || '')}</pre></div>`;
+      panel.style.display = 'grid';
+    } else {
+      panel.style.display = 'none';
+    }
+  });
+
+  overwriteBtn.addEventListener('click', () => {
+    const entry = rewriteMetaFor(key);
+    if (!entry) return;
+    const confirmed = confirm(
+      'Replace the ORIGINAL with the text currently in the box? The original will be lost, and future rewrites ' +
+        'will start from this text instead.',
+    );
+    if (!confirmed) return;
+    if (!profileData.rewriteMeta) profileData.rewriteMeta = {};
+    profileData.rewriteMeta[key] = JMRewrite.overwriteOriginal(entry, textarea.value, new Date());
+    markProfileDirty();
+    setStatus('Original replaced with the current text.');
+    refresh();
+  });
+
+  refresh();
+}
+
 function renderExperience() {
   const list = document.getElementById('experienceList');
   list.innerHTML = '';
@@ -551,6 +691,16 @@ function createExperienceEntry(exp, idx) {
     <label>Dates</label><input type="text" data-field="dates" value="${escapeAttr(exp.dates || '')}">
     <label>Description</label><textarea data-field="description" rows="3">${escapeHTML(exp.description || '')}</textarea>
   `;
+  // Stable id so rewrite state survives re-renders and entry reordering
+  if (!exp._uid) exp._uid = 'e' + Math.random().toString(36).slice(2, 9);
+  attachRewriteBar(
+    div.querySelector('textarea[data-field="description"]'),
+    `experience:${exp._uid}`,
+    'experience',
+    () => ({ role: exp.title || '', company: exp.company || '', dates: exp.dates || '' }),
+    text => { profileData.experience[idx].description = text; },
+  );
+
   // Remove button: splice this entry and re-render the entire list (indices shift)
   div.querySelector('.remove-entry').addEventListener('click', () => {
     profileData.experience.splice(idx, 1);
@@ -669,6 +819,15 @@ function createProjectEntry(proj, idx) {
     <label>Technologies (comma-separated)</label>
     <input type="text" data-field="technologies" value="${escapeAttr((proj.technologies || []).join(', '))}">
   `;
+  if (!proj._uid) proj._uid = 'p' + Math.random().toString(36).slice(2, 9);
+  attachRewriteBar(
+    div.querySelector('textarea[data-field="description"]'),
+    `project:${proj._uid}`,
+    'project',
+    () => ({ name: proj.name || '' }),
+    text => { profileData.projects[idx].description = text; },
+  );
+
   div.querySelector('.remove-entry').addEventListener('click', () => {
     profileData.projects.splice(idx, 1);
     renderProjects();
@@ -2277,3 +2436,12 @@ handleHash();
 
 // Re-run handleHash whenever the fragment changes without a full page navigation
 window.addEventListener('hashchange', handleHash);
+
+// Summary rewrite controls — attached once; the element is static in profile.html.
+attachRewriteBar(
+  document.getElementById('pSummary'),
+  'summary',
+  'summary',
+  () => ({ role: profileData.currentTitle || '', name: profileData.name || '' }),
+  text => { profileData.summary = text; },
+);

@@ -622,6 +622,22 @@
     }
     .muted-link:hover { text-decoration: underline; }
     #sModelCustom { margin-top: 6px; }
+  
+    /* ── AI rewrite controls ─────────────────────────────────────── */
+    .rewrite-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+    .rewrite-bar .rw-prompt { flex: 1 1 240px; margin-bottom: 0; font-size: 12px; padding: 6px 8px; }
+    .rewrite-bar .rw-status { font-size: 11px; color: #64748b; }
+    .rewrite-bar .rw-status.error { color: #b91c1c; }
+    .rewrite-bar .rw-status.working::before {
+      content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px;
+      border: 2px solid #cbd5e1; border-top-color: #2563eb; border-radius: 50%;
+      animation: rw-spin 0.7s linear infinite; vertical-align: -1px;
+    }
+    @keyframes rw-spin { to { transform: rotate(360deg); } }
+    .rw-compare-panel { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+    .rw-compare-panel > div { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px; }
+    .rw-compare-panel h5 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #64748b; }
+    .rw-compare-panel pre { margin: 0; white-space: pre-wrap; font-family: inherit; font-size: 12px; color: #1e293b; }
   </style>
 </head>
 <body>
@@ -700,6 +716,7 @@
         </div>
         <label>Professional Summary</label>
         <textarea id="pSummary" rows="3"></textarea>
+        <div id="summaryRewriteSlot"></div>
       </div>
 
       <div class="card">
@@ -875,6 +892,7 @@
   <script src="lib/qaMigration.js"></script>
   <script src="lib/backupData.js"></script>
   <script src="lib/profileSlots.js"></script>
+  <script src="lib/rewriteState.js"></script>
   <script src="profile.js"></script>
 </body>
 </html>
