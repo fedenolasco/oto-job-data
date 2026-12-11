@@ -1590,6 +1590,69 @@ async function saveSettings() {
   await updateClearKeysVisibility();
 }
 
+// ─── Backup & restore ─────────────────────────────────────────────────────────
+
+/**
+ * Shows the backup/restore outcome next to the buttons rather than in a toast:
+ * the messages here explain a refusal (wrong file, newer format) and need to stay
+ * on screen while the person decides what to do next.
+ */
+function showBackupResult(message, isError) {
+  const el = document.getElementById('backupResult');
+  if (!el) return;
+  el.textContent = message;
+  el.className = 'test-result ' + (isError ? 'error' : 'success');
+  el.style.display = 'block';
+}
+
+document.getElementById('exportDataBtn').addEventListener('click', async () => {
+  try {
+    const storage = await chrome.storage.local.get(null);
+    const version = chrome.runtime.getManifest().version;
+    const backup = JMBackup.build(storage, { extensionVersion: version });
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = JMBackup.filename(version);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showBackupResult(
+      `Exported ${Object.keys(backup.data).length} sections to ${link.download}. It contains your API keys — store it privately.`,
+      false,
+    );
+  } catch (e) {
+    showBackupResult(`Export failed: ${e.message}`, true);
+  }
+});
+
+document.getElementById('importDataInput').addEventListener('change', async (event) => {
+  const input = event.target;
+  const file = input.files && input.files[0];
+  input.value = ''; // let the same file be chosen twice in a row after a fix
+  if (!file) return;
+
+  const proceed = confirm(
+    'Importing replaces your current profile, Q&A answers, saved and applied jobs and AI settings ' +
+      'with the contents of this file. Continue?',
+  );
+  if (!proceed) return;
+
+  try {
+    const { data, meta } = JMBackup.parse(await file.text());
+    await chrome.storage.local.set(data);
+    const sections = Object.keys(data).length;
+    const when = meta.exportedAt ? ` exported ${meta.exportedAt}` : '';
+    const ignored = meta.ignoredKeys.length ? ` (${meta.ignoredKeys.length} unrecognised section(s) ignored)` : '';
+    showBackupResult(`Imported ${sections} sections from a backup${when}${ignored}. Reloading…`, false);
+    setTimeout(() => window.location.reload(), 1200);
+  } catch (e) {
+    showBackupResult(e.message, true);
+  }
+});
+
 // ─── Q&A migration ────────────────────────────────────────────────────────────
 
 /**

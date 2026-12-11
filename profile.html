@@ -842,6 +842,18 @@
         <button class="btn btn-secondary" id="saveSettingsBtn" style="margin-left:8px;">Save Settings</button>
         <div class="test-result" id="testResult"></div>
       </div>
+      <div class="card" style="margin-top:16px;">
+        <h2>Backup &amp; Restore</h2>
+        <p style="color:#64748b;font-size:13px;margin-bottom:12px;">
+          Export everything this extension stores — profile, Q&amp;A answers, saved and applied jobs, settings and
+          API keys — to a single JSON file. Import it after a reinstall, after moving the extension's folder, or on
+          another machine. <strong>The file contains your API keys: keep it private.</strong>
+        </p>
+        <button class="btn btn-secondary" id="exportDataBtn">Export all data</button>
+        <label class="btn btn-secondary" for="importDataInput" style="margin-left:8px;display:inline-block;">Import data…</label>
+        <input type="file" id="importDataInput" accept="application/json,.json" hidden>
+        <div class="test-result" id="backupResult"></div>
+      </div>
     </div>
   </div>
 
@@ -852,6 +864,7 @@
   <script src="libs/jszip.min.js"></script>
   <script src="lib/geoData.js"></script>
   <script src="lib/qaMigration.js"></script>
+  <script src="lib/backupData.js"></script>
   <script src="profile.js"></script>
 </body>
 </html>
