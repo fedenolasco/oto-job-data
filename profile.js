@@ -2620,7 +2620,10 @@ function renderAdviceStrips() {
 function renderAdviceFloat() {
   const existing = document.getElementById('rwAdviceFloat');
   const items = adviceItems();
-  if (!items.length || adviceFloatingDismissed) {
+  // Shown whenever an analysis exists for a CV — including when it brought no advice, because a page
+  // that stays silent cannot tell the user whether the feature is missing or the model said nothing.
+  const analysed = rewriteAdviceEnabled && !!lastAnalysis && hasCandidateText();
+  if (!analysed || adviceFloatingDismissed) {
     if (existing) existing.remove();
     return;
   }
@@ -2635,16 +2638,18 @@ function renderAdviceFloat() {
   close.textContent = '\u00D7';
   close.addEventListener('click', () => { adviceFloatingDismissed = true; renderAdviceFloat(); });
   const heading = document.createElement('h5');
-  heading.textContent = 'Rewrite advice available';
+  heading.textContent = items.length ? 'Rewrite advice available' : 'No rewrite advice this time';
   const meta = document.createElement('p');
   meta.className = 'rw-advice-meta';
   const title = (lastAnalysis && lastAnalysis.title) || 'the last job you analysed';
   const company = (lastAnalysis && lastAnalysis.company) || '';
   meta.textContent = company ? `${title} — ${company}` : title;
   const explainer = document.createElement('p');
-  explainer.textContent =
-    'The suggestions are for the resume you are editing now, and are never saved into it. ' +
-    'They come from that analysis, not from your CV. Hide them in Settings \u2192 AI Configuration.';
+  explainer.textContent = items.length
+    ? 'The suggestions are for the resume you are editing now, and are never saved into it. ' +
+      'They come from that analysis, not from your CV. Hide them in Settings \u2192 AI Configuration.'
+    : 'That analysis came back without advice for your CV. Press Re-Analyze on the advert to ask again — ' +
+      'a result cached before this build carries none. Hide this note in Settings \u2192 AI Configuration.';
   box.append(close, heading, meta, explainer);
   if (!existing) document.body.appendChild(box);
 }

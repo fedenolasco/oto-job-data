@@ -154,6 +154,30 @@
   }
 
   /**
+   * Say what the analysis left for the profile page.
+   *
+   * The advice lives on a different document, so a panel that says nothing leaves the user unable to
+   * tell "this build does not show it" from "the model returned none" — both look like a missing
+   * feature. This line separates the two and names the page the advice is on.
+   */
+  function showAdviceNote(response) {
+    const el = shadowRoot && shadowRoot.getElementById('jmAdviceNote');
+    if (!el) return;
+    const count = Array.isArray(response && response.rewriteRecommendations)
+      ? response.rewriteRecommendations.length
+      : 0;
+    if (count) {
+      el.className = 'jm-advice-note ready';
+      el.textContent = count === 1
+        ? '1 rewrite recommendation for your CV — open Profile to see it beside the summary and experience boxes.'
+        : `${count} rewrite recommendations for your CV — open Profile to see them beside the summary and experience boxes.`;
+    } else {
+      el.className = 'jm-advice-note empty';
+      el.textContent = 'No rewrite advice came back with this analysis. A result cached from before this build carries none — press Re-Analyze to ask again.';
+    }
+  }
+
+  /**
    * Publishes what the **profile page** needs from an analysis: the job it was about, and the
    * section-targeted rewrite advice the model returned with it.
    *
@@ -770,6 +794,13 @@
         margin-bottom: 16px;
         display: none;
       }
+      .jm-advice-note {
+        display: none; margin: 0 0 16px; padding: 9px 12px; border-radius: 8px;
+        border-left: 3px solid var(--jm-primary); background: var(--jm-tag-bg);
+        color: var(--jm-text); font-size: 12px; line-height: 1.45;
+      }
+      .jm-advice-note.ready { display: block; }
+      .jm-advice-note.empty { display: block; background: var(--jm-hover-bg); border-left-color: var(--jm-text-muted); color: var(--jm-text-secondary); }
       .jm-status.info { display: block; background: var(--jm-tag-bg); color: var(--jm-tag-text); }
       .jm-status.error { display: block; background: #fee2e2; color: #dc2626; }
       .jm-status.success { display: block; background: #d1fae5; color: #059669; }
@@ -1832,6 +1863,10 @@
           <button class="jm-btn jm-btn-outline" id="jmRewriteBulletsBtn" style="display:none">&#9997; Improve Resume Bullets</button>
           <button class="jm-btn jm-btn-outline" id="jmTailoredResumeBtn" style="display:none">&#128196; Generate Tailored Resume</button>
         </div>
+
+        <!-- What the analysis left for the profile page. Without it, advice that did not arrive looks
+             exactly like advice the build does not show, and the user has no way to tell which. -->
+        <div class="jm-advice-note" id="jmAdviceNote" style="display:none"></div>
 
         <div class="jm-autofill-warning" id="jmAutofillWarning" style="display:none">
           <button class="jm-autofill-warning-close" id="jmAutofillWarningClose" title="Dismiss">&#10005;</button>
@@ -3156,6 +3191,7 @@
       publishLastAnalysis(cached.response, { title: cached.title, company: cached.company, url: pageUrl });
       showJobMeta(cached.title, cached.company, cached.location, cached.salary, cached.jobId);
       renderAnalysis(cached.response);
+      showAdviceNote(cached.response);
       shadowRoot.getElementById('jmSaveJob').style.display = 'flex';
       const cachedAppliedBtn = shadowRoot.getElementById('jmMarkApplied');
       if (cachedAppliedBtn.textContent !== 'Applied') cachedAppliedBtn.style.display = 'flex';
@@ -3215,6 +3251,7 @@
       await publishLastAnalysis(response, { title, company, url: pageUrl });
       analysisSucceeded = true;
       renderAnalysis(response);
+      showAdviceNote(response);
       clearStatus();
 
       // Show truncation notices if text was trimmed
