@@ -2651,6 +2651,19 @@ function renderAdviceFloat() {
     : 'That analysis came back without advice for your CV. Press Re-Analyze on the advert to ask again — ' +
       'a result cached before this build carries none. Hide this note in Settings \u2192 AI Configuration.';
   box.append(close, heading, meta, explainer);
+  // Advice aimed at the CV as a whole has no single box to sit above, so it is listed here rather
+  // than dropped: a recommendation that names no section is still a recommendation.
+  const everywhere = items.filter(item => item.target === 'cv');
+  if (everywhere.length) {
+    const list = document.createElement('ul');
+    list.className = 'rw-advice-list';
+    everywhere.forEach(item => {
+      const line = document.createElement('li');
+      line.textContent = item.advice;
+      list.appendChild(line);
+    });
+    box.appendChild(list);
+  }
   if (!existing) document.body.appendChild(box);
 }
 
