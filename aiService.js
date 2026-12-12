@@ -1226,8 +1226,22 @@ Return ONLY a JSON object:
     "strengths": "What makes this candidate strong for this role",
     "gaps": "Key gaps to address",
     "keywords": ["important ATS keywords to include"]
-  }
+  },
+  "rewriteRecommendations": [
+    {
+      "target": "summary",
+      "about": "",
+      "advice": "One sentence saying what to change in the Professional Summary, naming the job's own words"
+    },
+    {
+      "target": "experience",
+      "about": "<the job title or company of the experience this concerns>",
+      "advice": "One sentence saying what to change in that experience description"
+    }
+  ]
 }
+
+REWRITE RECOMMENDATIONS are advice about the CANDIDATE'S OWN TEXT, not about the job: say what to add, cut or re-emphasise in the summary or one experience description so it answers this posting. "target" is "summary", "experience" or "cv". "about" names the experience it concerns (its job title or company) and is empty for the summary and for whole-CV advice. Advice must be true of what the candidate already did — never invent an employer, a tool or a number. Return an empty array when nothing specific is worth changing.
 
 RESUME:
 ${wrapTag('user_profile', resumeText)}
@@ -1780,6 +1794,36 @@ function buildTestPrompt() {
 // script in the extension's service worker manifest entry.
 //
 
+/**
+ * The rewrite recommendations an analysis may carry, cleaned so the profile page can trust them.
+ *
+ * Each entry is `{target, about, advice}`: advice about the candidate's own text, aimed at the summary,
+ * one experience description, or the CV as a whole. A model that answers with a bare string is accepted
+ * (`about` becomes empty and the target `cv`), an entry with no usable advice is dropped — a strip with
+ * a button that rewrites nothing is worse than no strip — and the list is capped so a chatty model
+ * cannot bury the form under advice.
+ */
+function normaliseRewriteRecommendations(value) {
+  const list = Array.isArray(value) ? value : [];
+  const cleaned = [];
+  for (const entry of list) {
+    const raw = typeof entry === 'string' ? { advice: entry } : entry;
+    if (!raw || typeof raw !== 'object') continue;
+    const advice = String(raw.advice || '').replace(/\s+/g, ' ').trim();
+    if (advice.length < 12) continue; // "be better" is not advice a rewrite can use
+    const wanted = String(raw.target || '').trim().toLowerCase();
+    const target = ['summary', 'experience', 'cv'].includes(wanted) ? wanted : 'cv';
+    const about = String(raw.about || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    cleaned.push({
+      target,
+      about: target === 'experience' ? about : '',
+      advice: advice.slice(0, 400),
+    });
+    if (cleaned.length >= 6) break;
+  }
+  return cleaned;
+}
+
 export {
   callAI,
   PROVIDERS,
@@ -1796,6 +1840,7 @@ export {
   buildSingleBulletRewritePrompt,
   buildCustomBulletPrompt,
   buildRewriteTextPrompt,
+  normaliseRewriteRecommendations,
   buildTestPrompt,
   DEFAULT_MODEL,
   DEFAULT_TEMPERATURE,
