@@ -61,6 +61,7 @@ import {
   buildSingleBulletRewritePrompt, // Builds the prompt to regenerate a single bullet
   buildCustomBulletPrompt,
   buildRewriteTextPrompt, // Rewrites one profile text field from the user's own instruction // Builds the prompt to create a new bullet from a description
+  normaliseRewriteRecommendations, // Section-targeted advice, cleaned so the profile page can trust it
   buildTestPrompt,          // Builds a minimal "ping" prompt used to validate AI connectivity
   DEFAULT_MODEL,        // Fallback model identifier when the user has not configured one
   DEFAULT_TEMPERATURE,  // Fallback temperature value (typically 0 or 0.7)
@@ -281,6 +282,9 @@ async function handleAnalyzeJob(jobDescription, jobTitle, company) {
     temperature: 0 // Analysis should be fully deterministic — no creative variation
   });
   const parsed = parseJSONResponse(result);
+  // Section-targeted advice, cleaned here rather than in the page: the profile page shows it beside the
+  // boxes it is about, and an entry with no advice would be an empty strip with a button that does nothing.
+  parsed.rewriteRecommendations = normaliseRewriteRecommendations(parsed.rewriteRecommendations);
   // Annotate the result so the UI can inform the user that analysis was partial
   if (jobDescription.length > maxLen) parsed.jdTruncated = true;
   if (jobDescription.length > maxLen) parsed.truncated = true;

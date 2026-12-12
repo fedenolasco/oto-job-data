@@ -411,6 +411,9 @@ function populateProfileForm() {
   renderExperience();
   renderEducation();
   renderProjects();
+  // Advice strips are placed after the rows exist — and re-placed on every re-render, because a new
+  // experience row or a removed one changes which advice belongs where.
+  if (typeof renderAdvice === 'function') renderAdvice();
 }
 
 // ─── Dirty tracking for personal info fields ─────────────────────────────────
@@ -542,13 +545,16 @@ function rewriteMetaFor(key) {
  * @param {Function} getContext  returns { role, company, dates, name } for the prompt
  * @param {Function} applyText   writes the chosen text back into profileData
  */
-function attachRewriteBar(textarea, key, kind, getContext, applyText) {
+function attachRewriteBar(textarea, key, kind, getContext, applyText, getAdvice) {
   if (!textarea) return;
   const bar = document.createElement('div');
   bar.className = 'rewrite-bar';
   bar.innerHTML = `
     <input type="text" class="rw-prompt" placeholder="How should AI rewrite this? e.g. shorter, more formal, quantified">
     <button class="btn btn-secondary btn-sm rw-run" type="button">Rewrite with AI</button>
+    <label class="rw-use-rec" style="display:none">
+      <input type="checkbox" class="rw-use-rec-box"> Use recommendation
+    </label>
     <button class="btn btn-sm rw-toggle" type="button" style="display:none"></button>
     <button class="btn btn-sm rw-compare" type="button" style="display:none">Compare</button>
     <button class="btn btn-sm rw-overwrite" type="button" style="display:none">Use current as original</button>
@@ -561,10 +567,30 @@ function attachRewriteBar(textarea, key, kind, getContext, applyText) {
 
   const promptEl = bar.querySelector('.rw-prompt');
   const runBtn = bar.querySelector('.rw-run');
+  const useRecWrap = bar.querySelector('.rw-use-rec');
+  const useRecBox = bar.querySelector('.rw-use-rec-box');
   const toggleBtn = bar.querySelector('.rw-toggle');
   const compareBtn = bar.querySelector('.rw-compare');
   const overwriteBtn = bar.querySelector('.rw-overwrite');
   const statusEl = bar.querySelector('.rw-status');
+
+  /**
+   * The recommendation this box may be rewritten from, or '' when there is none.
+   *
+   * It is offered as a checkbox rather than run automatically: the user asked to be able to ask for
+   * the recommendation AND to keep the free-text path, and a checkbox that says which of the two is
+   * about to happen is the smallest way to say it.
+   */
+  const adviceNow = () => (typeof getAdvice === 'function' ? String(getAdvice() || '') : '');
+
+  /** Set (or clear) the advice this bar can use; called again when an analysis arrives. */
+  bar.setAdvice = advice => {
+    const text = String(advice || '');
+    bar.dataset.advice = text;
+    useRecWrap.style.display = text ? '' : 'none';
+    if (!text) useRecBox.checked = false;
+  };
+  bar.setAdvice(adviceNow());
 
   const setStatus = (message, extra) => {
     statusEl.textContent = message || '';
@@ -588,9 +614,15 @@ function attachRewriteBar(textarea, key, kind, getContext, applyText) {
       setStatus('Nothing to rewrite yet — write something first.', 'error');
       return;
     }
-    const instruction = promptEl.value.trim();
+    const typed = promptEl.value.trim();
+    const advice = useRecBox.checked ? String(bar.dataset.advice || '') : '';
+    // The recommendation is an instruction like any other, so it travels the same path — and a typed
+    // instruction is not thrown away when both exist; it is added to the recommendation.
+    const instruction = advice && typed
+      ? `${advice} Also, ${typed.charAt(0).toLowerCase()}${typed.slice(1)}`
+      : advice || typed;
     runBtn.disabled = true;
-    setStatus('Working… rewriting from the original', 'working');
+    setStatus(advice ? 'Working… rewriting from the original, using the recommendation' : 'Working… rewriting from the original', 'working');
     try {
       const result = await sendMessage({
         type: 'REWRITE_TEXT',
@@ -699,6 +731,9 @@ function createExperienceEntry(exp, idx) {
     'experience',
     () => ({ role: exp.title || '', company: exp.company || '', dates: exp.dates || '' }),
     text => { profileData.experience[idx].description = text; },
+    // Advice from the last analysed job, when it names this experience — empty otherwise, which is
+    // what hides the "Use recommendation" checkbox on the boxes the advice is not about.
+    () => firstAdvice(adviceForExperience(exp)),
   );
 
   // Remove button: splice this entry and re-render the entire list (indices shift)
@@ -1743,7 +1778,12 @@ async function saveSettings() {
     apiKey,
     model,
     temperature: parseFloat(document.getElementById('sTemp').value),
-    keys
+    keys,
+    // Kept here so pressing "Save Settings" does not wipe the advice preference: the worker replaces
+    // the whole object, so every field it holds has to be sent.
+    showRewriteRecommendations: document.getElementById('sShowRecs')
+      ? document.getElementById('sShowRecs').checked
+      : true
   };
   await sendMessage({ type: 'SAVE_SETTINGS', settings });
   await updateClearKeysVisibility();
@@ -2371,26 +2411,30 @@ function handleHash() {
 
 // ─── Theme management ─────────────────────────────────────────────────────────
 
-const THEME_ORDER_PROFILE = ['blue', 'dark', 'warm'];
-const THEME_HEADER_COLORS = { blue: '#3b82f6', dark: '#1e3a5f', warm: '#d97706' };
-const THEME_ICONS_PROFILE = { blue: '\u2600\uFE0F', dark: '\uD83C\uDF19', warm: '\uD83C\uDF3B' };
+const THEME_ORDER_PROFILE = ['otomuzo', 'blue', 'dark', 'warm'];
+const THEME_HEADER_COLORS = { otomuzo: '#14171c', blue: '#3b82f6', dark: '#1e3a5f', warm: '#d97706' };
+const THEME_ICONS_PROFILE = { otomuzo: '\u00D8', blue: '\u2600\uFE0F', dark: '\uD83C\uDF19', warm: '\uD83C\uDF3B' };
+const THEME_NAMES_PROFILE = { otomuzo: 'Otomuzo', blue: 'Ocean Blue', dark: 'Dark Mode', warm: 'Warm Amber' };
+/** The house skin, and the default: no choice saved means Otomuzo, not a colour of the old build. */
+const DEFAULT_THEME_PROFILE = 'otomuzo';
 
 /**
  * Applies the given theme to the profile page body.
- * @param {string} theme - 'blue', 'dark', or 'warm'
+ * @param {string} theme - 'otomuzo', 'blue', 'dark', or 'warm'
  */
 function applyProfileTheme(theme) {
-  document.body.classList.remove('theme-dark', 'theme-warm');
-  if (theme === 'dark') document.body.classList.add('theme-dark');
-  if (theme === 'warm') document.body.classList.add('theme-warm');
+  const chosen = THEME_ORDER_PROFILE.includes(theme) ? theme : DEFAULT_THEME_PROFILE;
+  document.body.classList.remove('theme-otomuzo', 'theme-blue', 'theme-dark', 'theme-warm');
+  // `blue` is the base palette in `:root`, so it needs no class; the other three are overrides.
+  if (chosen !== 'blue') document.body.classList.add(`theme-${chosen}`);
   // Update the theme button indicator
   const btn = document.getElementById('profileThemeToggle');
   if (btn) {
-    const nextIdx = (THEME_ORDER_PROFILE.indexOf(theme) + 1) % THEME_ORDER_PROFILE.length;
+    const nextIdx = (THEME_ORDER_PROFILE.indexOf(chosen) + 1) % THEME_ORDER_PROFILE.length;
     const nextTheme = THEME_ORDER_PROFILE[nextIdx];
-    btn.textContent = THEME_ICONS_PROFILE[theme] || THEME_ICONS_PROFILE.blue;
-    const nextName = nextTheme === 'blue' ? 'Ocean Blue' : nextTheme === 'dark' ? 'Dark Mode' : 'Warm Amber';
-    btn.title = `Switch to ${nextName}`;
+    btn.textContent = THEME_ICONS_PROFILE[chosen] || THEME_ICONS_PROFILE[DEFAULT_THEME_PROFILE];
+    btn.title = `Switch to ${THEME_NAMES_PROFILE[nextTheme]}`;
+    btn.setAttribute('aria-label', `Theme: ${THEME_NAMES_PROFILE[chosen]} — switch to ${THEME_NAMES_PROFILE[nextTheme]}`);
   }
 }
 
@@ -2400,20 +2444,17 @@ function applyProfileTheme(theme) {
 async function loadProfileTheme() {
   try {
     const result = await chrome.storage.local.get('jm_theme');
-    const theme = result.jm_theme || 'blue';
-    if (THEME_ORDER_PROFILE.includes(theme)) {
-      applyProfileTheme(theme);
-    }
+    applyProfileTheme(result.jm_theme || DEFAULT_THEME_PROFILE);
   } catch (e) { /* ignore */ }
 }
 
 /**
  * Cycles to the next theme, saves it, and applies it.
  */
-let _profileCurrentTheme = 'blue';
+let _profileCurrentTheme = DEFAULT_THEME_PROFILE;
 document.getElementById('profileThemeToggle').addEventListener('click', async () => {
   const result = await chrome.storage.local.get('jm_theme');
-  _profileCurrentTheme = result.jm_theme || 'blue';
+  _profileCurrentTheme = result.jm_theme || DEFAULT_THEME_PROFILE;
   const idx = THEME_ORDER_PROFILE.indexOf(_profileCurrentTheme);
   const nextTheme = THEME_ORDER_PROFILE[(idx + 1) % THEME_ORDER_PROFILE.length];
   _profileCurrentTheme = nextTheme;
@@ -2423,13 +2464,299 @@ document.getElementById('profileThemeToggle').addEventListener('click', async ()
   applyProfileTheme(nextTheme);
 });
 
+/**
+ * One theme, every surface. A theme switched in the side panel must repaint this page without a
+ * reload, and a switch here must reach the panel — otherwise "Otomuzo across all pages" is only true
+ * of the page the user happened to be looking at when they chose it.
+ */
+try {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes.jm_theme) return;
+    applyProfileTheme(changes.jm_theme.newValue || DEFAULT_THEME_PROFILE);
+  });
+} catch (e) { /* storage events are absent in a test harness; the page still loads its own theme */ }
+
 // Load theme immediately on page load
 loadProfileTheme();
+
+// ─── Rewrite recommendations from the last analysed job ───────────────────────
+
+/**
+ * The last job analysis, as published by the side panel when the user pressed Analyze Job.
+ *
+ * Recommendations are advice about the CV the user is editing — what to add, cut or re-emphasise so it
+ * answers that posting. They are shown only while three things hold:
+ *   - a CV exists to advise about (a summary or an experience description with text in it),
+ *   - the last analysis produced advice, and
+ *   - the user has not hidden advice in AI Settings.
+ * They are displayed *beside* the box and never written into it: the only path into the candidate's
+ * words is the user pressing a rewrite button.
+ */
+let lastAnalysis = null;
+let rewriteAdviceEnabled = true;
+let adviceFloatingDismissed = false;
+
+function hasCandidateText() {
+  const summary = !!(profileData && String(profileData.summary || '').trim());
+  const experience = !!(profileData && Array.isArray(profileData.experience)
+    && profileData.experience.some(entry => String((entry && entry.description) || '').trim()));
+  return summary || experience;
+}
+
+function adviceItems() {
+  if (!rewriteAdviceEnabled || !lastAnalysis) return [];
+  const items = Array.isArray(lastAnalysis.rewriteRecommendations) ? lastAnalysis.rewriteRecommendations : [];
+  return hasCandidateText() ? items : [];
+}
+
+function adviceForSummary() {
+  return adviceItems().filter(item => item.target === 'summary').map(item => item.advice);
+}
+
+/**
+ * The advice that names this experience, matched on its own words — a job title or a company.
+ *
+ * The match is deliberately loose on spelling and deliberately strict on evidence: any significant word
+ * of `about` may match, and advice that names nothing is attached to no experience at all, because
+ * advice shown against the wrong job is worse than advice not shown.
+ */
+function adviceForExperience(exp) {
+  const hay = `${(exp && exp.title) || ''} ${(exp && exp.company) || ''}`.toLowerCase();
+  return adviceItems()
+    .filter(item => item.target === 'experience')
+    .filter(item => {
+      const words = String(item.about || '').toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 3);
+      return words.length > 0 && words.some(word => hay.includes(word));
+    })
+    .map(item => item.advice);
+}
+
+function firstAdvice(list) {
+  return (Array.isArray(list) && list[0]) || '';
+}
+
+/**
+ * One strip: the advice in the model's own words, and a button that puts the rewrite controls into
+ * "use the recommendation" state. It does not rewrite by surprise — the user asked for the same
+ * options as Rewrite with AI, so the prompt is filled, the checkbox ticked, and the decision left there.
+ */
+function adviceStrip(advice, textarea) {
+  const strip = document.createElement('div');
+  strip.className = 'rw-advice-strip';
+  const text = document.createElement('p');
+  text.className = 'rw-advice-text';
+  text.textContent = advice; // model output is data, never markup
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn btn-secondary btn-sm rw-advice-run';
+  button.textContent = 'Rewrite using recommendation';
+  button.addEventListener('click', () => {
+    const bar = textarea && textarea.nextElementSibling;
+    if (!bar || !bar.classList.contains('rewrite-bar')) return;
+    const prompt = bar.querySelector('.rw-prompt');
+    const box = bar.querySelector('.rw-use-rec-box');
+    const wrap = bar.querySelector('.rw-use-rec');
+    if (prompt) prompt.value = advice;
+    if (box) box.checked = true;
+    if (wrap) wrap.style.display = '';
+    bar.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (prompt) prompt.focus();
+  });
+  strip.append(text, button);
+  return strip;
+}
+
+/** Place one strip above a box — before its label when it has one, so the advice reads first. */
+function placeAdviceStrip(textarea, advice) {
+  if (!textarea || !advice) return;
+  const previous = textarea.previousElementSibling;
+  const anchor = previous && previous.tagName === 'LABEL' ? previous : textarea;
+  anchor.insertAdjacentElement('beforebegin', adviceStrip(advice, textarea));
+}
+
+/** Keep the "Use recommendation" checkbox in step with what is on screen. */
+function syncAdviceBars() {
+  const summaryBox = document.getElementById('pSummary');
+  const summaryBar = summaryBox && summaryBox.nextElementSibling;
+  if (summaryBar && summaryBar.classList.contains('rewrite-bar') && summaryBar.setAdvice) {
+    summaryBar.setAdvice(firstAdvice(adviceForSummary()));
+  }
+  document.querySelectorAll('#experienceList .entry').forEach((entry, index) => {
+    const exp = (profileData.experience || [])[index];
+    const box = entry.querySelector('textarea[data-field="description"]');
+    const bar = box && box.nextElementSibling;
+    if (box && bar && bar.classList.contains('rewrite-bar') && bar.setAdvice) {
+      bar.setAdvice(exp ? firstAdvice(adviceForExperience(exp)) : '');
+    }
+  });
+}
+
+/** Re-draw every strip. Idempotent, so any render can call it. */
+function renderAdviceStrips() {
+  document.querySelectorAll('.rw-advice-strip').forEach(node => node.remove());
+  if (!adviceItems().length) return;
+  const summaryBox = document.getElementById('pSummary');
+  if (summaryBox) placeAdviceStrip(summaryBox, firstAdvice(adviceForSummary()));
+  document.querySelectorAll('#experienceList .entry').forEach((entry, index) => {
+    const exp = (profileData.experience || [])[index];
+    const box = entry.querySelector('textarea[data-field="description"]');
+    if (box && exp) placeAdviceStrip(box, firstAdvice(adviceForExperience(exp)));
+  });
+}
+
+/**
+ * The floating explainer: which job the advice is for, and that it applies to the resume being edited
+ * rather than being part of it. Advice beside a box looks like the candidate's own words; this says
+ * plainly that it is not.
+ */
+function renderAdviceFloat() {
+  const existing = document.getElementById('rwAdviceFloat');
+  const items = adviceItems();
+  if (!items.length || adviceFloatingDismissed) {
+    if (existing) existing.remove();
+    return;
+  }
+  const box = existing || document.createElement('aside');
+  box.id = 'rwAdviceFloat';
+  box.className = 'rw-advice-float';
+  box.textContent = '';
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'rw-advice-close';
+  close.setAttribute('aria-label', 'Hide these suggestions for now');
+  close.textContent = '\u00D7';
+  close.addEventListener('click', () => { adviceFloatingDismissed = true; renderAdviceFloat(); });
+  const heading = document.createElement('h5');
+  heading.textContent = 'Rewrite advice available';
+  const meta = document.createElement('p');
+  meta.className = 'rw-advice-meta';
+  const title = (lastAnalysis && lastAnalysis.title) || 'the last job you analysed';
+  const company = (lastAnalysis && lastAnalysis.company) || '';
+  meta.textContent = company ? `${title} — ${company}` : title;
+  const explainer = document.createElement('p');
+  explainer.textContent =
+    'The suggestions are for the resume you are editing now, and are never saved into it. ' +
+    'They come from that analysis, not from your CV. Hide them in Settings \u2192 AI Configuration.';
+  box.append(close, heading, meta, explainer);
+  if (!existing) document.body.appendChild(box);
+}
+
+function renderAdvice() {
+  renderAdviceStrips();
+  renderAdviceFloat();
+  syncAdviceBars();
+}
+
+/** Read the last analysis and the user's choice, then draw whatever is warranted. */
+async function loadRewriteAdvice() {
+  try {
+    const stored = await chrome.storage.local.get(['jm_lastAnalysis', 'aiSettings']);
+    lastAnalysis = stored.jm_lastAnalysis || null;
+    const wanted = stored.aiSettings ? stored.aiSettings.showRewriteRecommendations : undefined;
+    rewriteAdviceEnabled = wanted !== false; // absent means "not chosen yet", and the default is shown
+    const toggle = document.getElementById('sShowRecs');
+    if (toggle) toggle.checked = rewriteAdviceEnabled;
+    renderAdvice();
+  } catch (e) { /* no storage access: no advice, and the page still works */ }
+}
+
+// A new analysis, or a toggle changed in another tab, redraws what is on this page.
+try {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    if (changes.jm_lastAnalysis) {
+      lastAnalysis = changes.jm_lastAnalysis.newValue || null;
+      adviceFloatingDismissed = false;
+      renderAdvice();
+    }
+    if (changes.aiSettings) {
+      const wanted = changes.aiSettings.newValue ? changes.aiSettings.newValue.showRewriteRecommendations : undefined;
+      rewriteAdviceEnabled = wanted !== false;
+      renderAdvice();
+    }
+  });
+} catch (e) { /* storage events absent: the page loads its own copy once */ }
+
+/** The AI Settings checkbox. It takes effect immediately and is stored where the other settings are. */
+const showRecToggle = document.getElementById('sShowRecs');
+if (showRecToggle) {
+  showRecToggle.addEventListener('change', async () => {
+    rewriteAdviceEnabled = showRecToggle.checked;
+    adviceFloatingDismissed = false;
+    try {
+      const stored = await chrome.storage.local.get('aiSettings');
+      await chrome.storage.local.set({
+        aiSettings: { ...(stored.aiSettings || {}), showRewriteRecommendations: rewriteAdviceEnabled },
+      });
+    } catch (e) { /* the checkbox still hides them for this page */ }
+    renderAdvice();
+  });
+}
+
+loadRewriteAdvice();
+
+// ─── Auto-fitting description boxes ───────────────────────────────────────────
+
+/**
+ * A description box that fits its content, and keeps fitting as the user types.
+ *
+ * He asked for a box that grows with what is in it but that he can still shrink — so a manual drag is
+ * a **floor**, not a one-time size: the box never drops below what he dragged it to, and still grows
+ * when the text passes that. A box that ignored the drag would undo his choice on the next keystroke;
+ * a box that obeyed only the drag would clip a paragraph he is writing.
+ */
+const AUTOFIT_MIN = 80;
+
+function fitTextarea(area) {
+  if (!area || area.tagName !== 'TEXTAREA') return;
+  const floor = Math.max(Number(area.dataset.floorHeight || 0), AUTOFIT_MIN);
+  area.style.height = 'auto';
+  const content = area.scrollHeight + 2;
+  const next = Math.max(content, floor);
+  area.style.height = `${next}px`;
+  area.dataset.fitHeight = String(next);
+}
+
+function watchTextarea(area) {
+  if (!area || area.tagName !== 'TEXTAREA' || area.dataset.autofit === '1') return;
+  area.dataset.autofit = '1';
+  fitTextarea(area);
+  area.addEventListener('input', () => fitTextarea(area));
+  // A drag on the resize corner records a new floor; the fit then grows from there.
+  area.addEventListener('mouseup', () => {
+    const fitted = Number(area.dataset.fitHeight || 0);
+    if (fitted && Math.abs(area.offsetHeight - fitted) > 4) {
+      area.dataset.floorHeight = String(area.offsetHeight);
+      area.dataset.fitHeight = String(area.offsetHeight);
+    }
+  });
+}
+
+function watchAllTextareas(root) {
+  (root || document).querySelectorAll('textarea').forEach(watchTextarea);
+}
+
+// Rows are rendered when a profile loads and when an experience, education or project is added, so the
+// observer is what makes this apply to boxes that did not exist when the page opened.
+try {
+  const textareaObserver = new MutationObserver(records => {
+    for (const record of records) {
+      record.addedNodes.forEach(node => {
+        if (node.nodeType !== 1) return;
+        if (node.tagName === 'TEXTAREA') watchTextarea(node);
+        else if (node.querySelectorAll) node.querySelectorAll('textarea').forEach(watchTextarea);
+      });
+    }
+  });
+  textareaObserver.observe(document.body, { childList: true, subtree: true });
+} catch (e) { /* no MutationObserver: the boxes below still fit once */ }
 
 // ─── Entry point ─────────────────────────────────────────────────────────────
 
 // Kick off data loading and form population
 init();
+// The boxes that exist in the markup fit now; rows rendered by `init()` are caught as they appear.
+watchAllTextareas();
 
 // Handle any fragment present in the initial URL (e.g. arriving via a link)
 handleHash();
@@ -2444,4 +2771,6 @@ attachRewriteBar(
   'summary',
   () => ({ role: profileData.currentTitle || '', name: profileData.name || '' }),
   text => { profileData.summary = text; },
+  // The summary carries its own advice, aimed at the box by the analysis rather than inferred here.
+  () => firstAdvice(adviceForSummary()),
 );

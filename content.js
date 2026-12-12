@@ -153,6 +153,31 @@
     await chrome.storage.local.set({ [CACHE_STORAGE_KEY]: cache });
   }
 
+  /**
+   * Publishes what the **profile page** needs from an analysis: the job it was about, and the
+   * section-targeted rewrite advice the model returned with it.
+   *
+   * The profile page is a separate document with its own storage read, so advice shown beside a
+   * summary box has to be reachable from there — and it travels with the job's title and URL so the
+   * page can say which posting the advice is for instead of presenting stale advice as current.
+   */
+  async function publishLastAnalysis(response, meta) {
+    try {
+      await chrome.storage.local.set({
+        jm_lastAnalysis: {
+          at: new Date().toISOString(),
+          url: (meta && meta.url) || '',
+          title: (meta && meta.title) || '',
+          company: (meta && meta.company) || '',
+          matchScore: response && typeof response.matchScore === 'number' ? response.matchScore : null,
+          rewriteRecommendations: Array.isArray(response && response.rewriteRecommendations)
+            ? response.rewriteRecommendations
+            : [],
+        },
+      });
+    } catch (e) { /* storage can be unavailable mid-navigation; the panel still shows the analysis */ }
+  }
+
   // ─── Theme management ────────────────────────────────────────────
   // Themes: 'otomuzo' (default), 'blue', 'dark', 'warm'
   //
@@ -370,6 +395,19 @@
 
     // Load and apply saved theme
     loadTheme();
+
+    /**
+     * A theme chosen on any other surface (the profile page, the options page) repaints this panel at
+     * once. Without this the panel keeps the theme it read when it was opened, and "Otomuzo across all
+     * pages" would be true only until the user switched it somewhere else.
+     */
+    try {
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area !== 'local' || !changes.jm_theme) return;
+        const next = changes.jm_theme.newValue || DEFAULT_THEME;
+        applyTheme(THEME_ORDER.includes(next) ? next : DEFAULT_THEME);
+      });
+    } catch (e) { /* no storage events here; the panel still paints from its own read */ }
 
     return host;
   }
@@ -3115,6 +3153,7 @@
     if (isStale()) return; // user navigated while cache lookup was in flight
     if (!forceRefresh && cached) {
       currentAnalysis = cached.analysis;
+      publishLastAnalysis(cached.response, { title: cached.title, company: cached.company, url: pageUrl });
       showJobMeta(cached.title, cached.company, cached.location, cached.salary, cached.jobId);
       renderAnalysis(cached.response);
       shadowRoot.getElementById('jmSaveJob').style.display = 'flex';
@@ -3173,6 +3212,7 @@
       currentAnalysis = { ...response, title, company, location, salary, jobId, url: pageUrl };
       await setCachedAnalysis(pageUrl, { response, analysis: currentAnalysis, title, company, location, salary, jobId });
       if (isStale()) return;
+      await publishLastAnalysis(response, { title, company, url: pageUrl });
       analysisSucceeded = true;
       renderAnalysis(response);
       clearStatus();

@@ -62,6 +62,35 @@
       --jm-header-bg: #d97706;
     }
 
+    /* Otomuzo — the house skin and the default. The same palette as the side panel
+       (`content.js` `.theme-otomuzo`): olive-lime accent on the OTØ dark surface, so the panel and
+       every page read as one product rather than as two. */
+    body.theme-otomuzo {
+      --jm-primary: #cddc39;
+      --jm-primary-hover: #b8c62f;
+      --jm-bg: #1b1f26;
+      --jm-card-bg: #1b1f26;
+      --jm-border: #2c333d;
+      --jm-text: #e7ecf3;
+      --jm-text-secondary: #b9c2cd;
+      --jm-text-muted: #9aa6b4;
+      --jm-tag-bg: #2a331b;
+      --jm-tag-text: #cddc39;
+      --jm-hover-bg: #22272f;
+      --jm-input-bg: #1b1f26;
+      --jm-shadow: rgba(0,0,0,0.45);
+      --jm-page-bg: #14171c;
+      --jm-header-bg: #14171c;
+    }
+
+    /* Lime takes dark text on it, never white. */
+    body.theme-otomuzo .btn-primary,
+    body.theme-otomuzo .btn-primary:hover {
+      color: #14171c;
+      font-weight: 600;
+    }
+    body.theme-otomuzo .header { color: var(--jm-text); border-bottom: 1px solid var(--jm-border); }
+
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       background: var(--jm-page-bg);
@@ -638,6 +667,40 @@
     .rw-compare-panel > div { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px; }
     .rw-compare-panel h5 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #64748b; }
     .rw-compare-panel pre { margin: 0; white-space: pre-wrap; font-family: inherit; font-size: 12px; color: #1e293b; }
+
+    /* Advice from the last analysed job. It sits above the box it is about, in the accent colour,
+       and is visibly not part of the text: a coloured left edge, the model's words, one button. */
+    .rw-advice-strip {
+      display: flex; gap: 10px; align-items: flex-start; justify-content: space-between;
+      margin: 10px 0 6px; padding: 8px 10px;
+      border-left: 3px solid var(--jm-primary);
+      background: var(--jm-tag-bg); color: var(--jm-text);
+      border-radius: 0 8px 8px 0; font-size: 12px; line-height: 1.45;
+    }
+    .rw-advice-strip .rw-advice-text { margin: 0; flex: 1 1 auto; }
+    .rw-advice-strip .rw-advice-run { flex: 0 0 auto; white-space: nowrap; }
+    .rw-use-rec { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--jm-text-secondary); }
+    .rw-use-rec input { margin: 0; }
+
+    /* The floating explainer. Fixed to the corner so it is beside the profile rather than in it,
+       and never covers the text it is describing. */
+    .rw-advice-float {
+      position: fixed; right: 20px; bottom: 20px; max-width: 300px; z-index: 60;
+      background: var(--jm-card-bg); color: var(--jm-text);
+      border: 1px solid var(--jm-primary); border-radius: 10px;
+      box-shadow: 0 10px 30px var(--jm-shadow); padding: 12px 14px; font-size: 12px; line-height: 1.45;
+    }
+    .rw-advice-float h5 { margin: 0 0 4px; font-size: 13px; color: var(--jm-primary); }
+    .rw-advice-float .rw-advice-meta { margin: 0 0 6px; font-weight: 600; }
+    .rw-advice-float .rw-advice-close {
+      position: absolute; top: 6px; right: 8px; border: none; background: none; cursor: pointer;
+      font-size: 16px; line-height: 1; color: var(--jm-text-muted);
+    }
+
+    /* The settings checkbox and its explanation. */
+    .setting-check { display: flex; gap: 8px; align-items: flex-start; font-weight: 500; }
+    .setting-check input { margin-top: 3px; }
+    .setting-check small { display: block; font-weight: 400; color: var(--jm-text-muted); margin-top: 2px; }
   </style>
 </head>
 <body>
@@ -867,6 +930,17 @@
         <button class="btn btn-primary" id="testConnBtn">Test Connection</button>
         <button class="btn btn-secondary" id="saveSettingsBtn" style="margin-left:8px;">Save Settings</button>
         <div class="test-result" id="testResult"></div>
+
+        <hr style="border:none;border-top:1px solid var(--jm-border);margin:20px 0 14px;">
+        <h3 style="margin-bottom:8px;">Rewrite recommendations</h3>
+        <label class="setting-check" for="sShowRecs">
+          <input type="checkbox" id="sShowRecs" checked>
+          <span>
+            Show rewrite recommendations beside the summary and experience boxes
+            <small>Advice from the last job you analysed, shown next to the text it is about and never
+            saved into your CV. Unchecking hides both the suggestions and the floating note.</small>
+          </span>
+        </label>
       </div>
       <div class="card" style="margin-top:16px;">
         <h2>Backup &amp; Restore</h2>
