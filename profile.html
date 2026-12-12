@@ -607,6 +607,37 @@
       margin-bottom: 16px;
     }
 
+    /* Lock state and the review gate */
+    /* A locked resume must look locked, not merely refuse to save. */
+    #tab-profile input:disabled, #tab-profile textarea:disabled, #tab-profile select:disabled {
+      opacity: 0.55; cursor: not-allowed; background: var(--jm-hover-bg);
+    }
+    .slot-lock-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+    .slot-lock-badge {
+      display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+      font-size: 11px; font-weight: 600; letter-spacing: 0.02em;
+      background: var(--jm-warn-bg); color: var(--jm-warn-text);
+    }
+    .slot-lock-badge.open { background: var(--jm-good-bg); color: var(--jm-good-text); }
+    .slot-lock-why { font-size: 11px; color: var(--jm-text-muted); flex: 1 1 220px; }
+    .review-gate {
+      font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
+      background: var(--jm-bad-bg); color: var(--jm-bad-text); white-space: nowrap;
+    }
+    .review-gate.ready { background: var(--jm-good-bg); color: var(--jm-good-text); }
+    .review-list { margin-top: 12px; display: grid; gap: 6px; }
+    .review-item { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--jm-text); }
+    .review-item input { margin-top: 3px; }
+    .save-reminder {
+      position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 12px);
+      display: none; align-items: center; gap: 12px; z-index: 9998;
+      padding: 10px 14px; border-radius: 10px; font-size: 13px;
+      background: var(--jm-warn-bg); color: var(--jm-warn-text);
+      border: 1px solid var(--jm-warn-text); box-shadow: 0 10px 28px var(--jm-shadow);
+    }
+    .save-reminder.show { display: flex; transform: translate(-50%, 0); }
+    .save-reminder .btn { background: var(--jm-warn-text); color: var(--jm-warn-bg); border: none; }
+
     /* Profile slot switcher */
     .slot-btns { display: flex; gap: 8px; flex-wrap: wrap; }
     .profile-slot-btn { background: var(--jm-border); color: var(--jm-text-secondary); border: 2px solid transparent; }
@@ -794,6 +825,14 @@
             <button class="btn btn-sm profile-slot-btn" data-slot="2">Resume 3</button>
           </div>
         </div>
+        <!-- Lock state. The default resume is locked until the user unlocks it: nothing writes to the CV
+             every other resume is copied from without someone saying so. -->
+        <div class="slot-lock-row" id="slotLockRow">
+          <span class="slot-lock-badge" id="slotLockBadge">Locked</span>
+          <span class="slot-lock-why" id="slotLockWhy"></span>
+          <button class="btn btn-secondary btn-sm" id="slotLockToggle" type="button">Unlock</button>
+        </div>
+
         <div style="margin-top:12px;display:flex;gap:8px;align-items:center;">
           <input type="text" id="slotNameInput" placeholder="Name this profile, e.g. Software Engineer…" style="margin-bottom:0;flex:1;">
           <button class="btn btn-secondary btn-sm" id="saveSlotNameBtn">Rename</button>
@@ -807,6 +846,19 @@
           Copies everything in the active profile — details, skills, experience and the parsed resume — into another
           slot, then switches to it so you can tailor it there. Both copies are independent afterwards.
         </p>
+      </div>
+
+      <!-- Review gate. A tailored resume is built only when every section of it has been read and ticked;
+           the default resume is exempt because nothing edits it without the lock being lifted. -->
+      <div class="card" id="reviewCard" style="display:none;margin-bottom:16px;">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div>
+            <h2 style="margin-bottom:3px;">Review before building a CV</h2>
+            <p style="font-size:12px;color:var(--jm-text-secondary);margin:0;" id="reviewIntro"></p>
+          </div>
+          <span class="review-gate" id="reviewGate"></span>
+        </div>
+        <div class="review-list" id="reviewList"></div>
       </div>
 
       <div class="card">
@@ -947,6 +999,17 @@
         </select>
         <div class="provider-hint" id="providerHint"></div>
 
+        <div class="settings-row" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;">
+          <div>
+            <label style="margin:0;">Save automatically</label>
+            <p style="font-size:11px;color:var(--jm-text-muted);margin:2px 0 0;">
+              Saves two seconds after you stop typing. Turn it off and an <em>Unsaved changes</em> reminder stays on
+              screen until you press Save.
+            </p>
+          </div>
+          <input type="checkbox" id="sAutoSave" style="width:18px;height:18px;flex:0 0 auto;">
+        </div>
+
         <label>API Key</label>
         <div class="api-key-row">
           <input type="password" id="sApiKey" placeholder="sk-ant-...">
@@ -1015,6 +1078,10 @@
   </div>
 
   <div class="toast" id="toast"></div>
+  <div class="save-reminder" id="saveReminder" role="status">
+    <span>Unsaved changes</span>
+    <button class="btn btn-sm" id="saveReminderBtn" type="button">Save now</button>
+  </div>
 
   <script src="libs/pdf.min.js"></script>
   <script src="libs/mammoth.browser.min.js"></script>
@@ -1025,6 +1092,7 @@
   <script src="lib/profileSlots.js"></script>
   <script src="lib/rewriteState.js"></script>
   <script src="lib/adviceMatch.js"></script>
+  <script src="lib/resumeBuild.js"></script>
   <script src="profile.js"></script>
 </body>
 </html>
