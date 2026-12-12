@@ -216,6 +216,8 @@ document.querySelectorAll('.tab').forEach(tab => {
     // Refresh data-heavy tabs every time they become visible
     if (tab.dataset.tab === 'applied') loadAppliedJobs();
     if (tab.dataset.tab === 'stats') renderStats();
+    // A box that was hidden measured 0 and was left alone; now that it is visible, fit it.
+    refitTextareas(document.getElementById('tab-' + tab.dataset.tab));
   });
 });
 
@@ -414,6 +416,9 @@ function populateProfileForm() {
   // Advice strips are placed after the rows exist — and re-placed on every re-render, because a new
   // experience row or a removed one changes which advice belongs where.
   if (typeof renderAdvice === 'function') renderAdvice();
+  // The saved text was written into the boxes by code, which fires no `input` — so the summary kept the
+  // height it had while empty until something else touched it. Fit every box now that it holds text.
+  if (typeof refitTextareas === 'function') refitTextareas();
 }
 
 // ─── Dirty tracking for personal info fields ─────────────────────────────────
@@ -637,6 +642,7 @@ function attachRewriteBar(textarea, key, kind, getContext, applyText, getAdvice)
       profileData.rewriteMeta[key] = JMRewrite.applyRewrite({ original: source }, text, instruction, new Date());
       textarea.value = text;
       applyText(text);
+      fitTextarea(textarea); // written by code, so nothing else will refit it
       markProfileDirty();
       setStatus('Rewritten — showing the latest version.');
       refresh();
@@ -655,6 +661,7 @@ function attachRewriteBar(textarea, key, kind, getContext, applyText, getAdvice)
     const text = JMRewrite.visibleText(profileData.rewriteMeta[key], textarea.value);
     textarea.value = text;
     applyText(text);
+    fitTextarea(textarea); // written by code, so nothing else will refit it
     markProfileDirty();
     setStatus(profileData.rewriteMeta[key].view === 'original' ? 'Showing the original.' : 'Showing the AI version.');
     refresh();
@@ -2403,6 +2410,7 @@ function handleHash() {
     // Activate the target tab button and its content panel
     document.querySelector('[data-tab="' + hash + '"]').classList.add('active');
     document.getElementById('tab-' + hash).classList.add('active');
+    refitTextareas(document.getElementById('tab-' + hash));
     // Lazy-load data for tabs that fetch it on demand
     if (hash === 'applied') loadAppliedJobs();
     if (hash === 'stats')   renderStats();
@@ -2709,12 +2717,26 @@ const AUTOFIT_MIN = 80;
 
 function fitTextarea(area) {
   if (!area || area.tagName !== 'TEXTAREA') return;
+  // A box in a hidden tab measures 0 and would be fitted to its minimum; it is fitted when the tab is
+  // shown instead, because a wrong height recorded now would look like a deliberate size later.
+  if (!area.offsetParent) return;
   const floor = Math.max(Number(area.dataset.floorHeight || 0), AUTOFIT_MIN);
   area.style.height = 'auto';
   const content = area.scrollHeight + 2;
   const next = Math.max(content, floor);
   area.style.height = `${next}px`;
   area.dataset.fitHeight = String(next);
+}
+
+/**
+ * Re-fit every box under `root`.
+ *
+ * Needed wherever text arrives **without an input event** — a saved profile being painted into the form,
+ * a tab being shown, a rewrite writing its result back. `textarea.value = x` notifies nobody, so the
+ * summary and any box filled by code kept the height it had while empty.
+ */
+function refitTextareas(root) {
+  ((root || document).querySelectorAll ? (root || document) : document).querySelectorAll('textarea').forEach(fitTextarea);
 }
 
 function watchTextarea(area) {
