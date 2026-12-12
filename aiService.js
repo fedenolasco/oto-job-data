@@ -1207,6 +1207,13 @@ ${rawText}`
 function buildJobAnalysisPrompt(resumeData, jobDescription, jobTitle, company) {
   // Accept either a pre-parsed resume object or a raw string, normalising to text.
   const resumeText = typeof resumeData === 'string' ? resumeData : JSON.stringify(resumeData, null, 2);
+  // The entries are listed by index so the model can say WHICH one it means. Asking for the job title
+  // in words produced advice that matched every entry sharing a word ("data", "platform"), and the
+  // reader saw one sentence repeated above five jobs.
+  const entries = Array.isArray(resumeData && resumeData.experience) ? resumeData.experience : [];
+  const entryList = entries.length
+    ? entries.map((entry, i) => `[${i}] ${(entry && entry.title) || 'untitled'} — ${(entry && entry.company) || 'unknown company'} — ${(entry && entry.dates) || 'no dates'}`).join('\n')
+    : '(this resume has no separate experience entries)';
   return [
     {
       role: 'user',
@@ -1230,18 +1237,29 @@ Return ONLY a JSON object:
   "rewriteRecommendations": [
     {
       "target": "summary",
-      "about": "",
       "advice": "One sentence saying what to change in the Professional Summary, naming the job's own words"
     },
     {
       "target": "experience",
-      "about": "<the job title or company of the experience this concerns>",
-      "advice": "One sentence saying what to change in that experience description"
+      "experience_index": 0,
+      "evidence": "<a phrase that is ALREADY in that entry and carries this point>",
+      "gap": "<what this posting asks for that this entry does not show>",
+      "advice": "One sentence saying what to add, cut or re-emphasise in that one entry"
     }
   ]
 }
 
-REWRITE RECOMMENDATIONS are advice about the CANDIDATE'S OWN TEXT, not about the job: say what to add, cut or re-emphasise in the summary or one experience description so it answers this posting. "target" is "summary", "experience" or "cv". "about" names the experience it concerns (its job title or company) and is empty for the summary and for whole-CV advice. Advice must be true of what the candidate already did — never invent an employer, a tool or a number. Return an empty array when nothing specific is worth changing.
+REWRITE RECOMMENDATIONS are advice about the CANDIDATE'S OWN TEXT, not about the job: say what to add, cut or re-emphasise in the summary or in ONE experience description so it answers this posting. "target" is "summary", "experience" or "cv".
+
+EXPERIENCE ENTRIES (index — title — company — dates):
+${entryList}
+
+Rules for Rewrite recommendations, in order of importance:
+
+1. ONE recommendation per experience entry, at most. "experience_index" is the number in brackets above. Do not repeat the same advice for several entries: if two jobs genuinely need the same change, say it once, against the entry where it is most true, and use "cv" for anything that is about the resume as a whole.
+2. Do not merely repeat the job advert. For each entry you mention, first assess what that entry ALREADY shows against what this posting asks for, then recommend only what closes the difference: "gap" is what the posting wants and the entry does not show, "evidence" is the phrase already in that entry you are building on. If the entry already answers the requirement, there is nothing to recommend for it — leave it out.
+3. Never manufacture a fact: never invent an employer, a tool or a number — no client, metric, certification or seniority that the entry does not show. The rewrite must be achievable using what is already written in that entry plus what the candidate evidently did there. Never imply experience the entry does not support. When a requirement can only be met by something the entry does not evidence, say so plainly in the advice — for example "state the cloud/on-premise trade-off you actually weighed, and only if you weighed it" — rather than phrasing it as if it were already done.
+4. "advice" is one sentence, imperative, and uses the posting's own words where they are honest. Return an empty array when nothing specific is worth changing.
 
 RESUME:
 ${wrapTag('user_profile', resumeText)}
@@ -1806,6 +1824,7 @@ function buildTestPrompt() {
 function normaliseRewriteRecommendations(value) {
   const list = Array.isArray(value) ? value : [];
   const cleaned = [];
+  const seenEntries = new Set();
   for (const entry of list) {
     const raw = typeof entry === 'string' ? { advice: entry } : entry;
     if (!raw || typeof raw !== 'object') continue;
@@ -1814,11 +1833,30 @@ function normaliseRewriteRecommendations(value) {
     const wanted = String(raw.target || '').trim().toLowerCase();
     const target = ['summary', 'experience', 'cv'].includes(wanted) ? wanted : 'cv';
     const about = String(raw.about || '').replace(/\s+/g, ' ').trim().slice(0, 120);
-    cleaned.push({
+    // The index is how the analysis says WHICH entry it means. Without it the page can only match
+    // names, and a name in common put one sentence above several jobs.
+    const index = target === 'experience' && Number.isInteger(raw.experience_index) && raw.experience_index >= 0
+      ? raw.experience_index
+      : null;
+    // One recommendation per entry: three sentences about job #2 is not three edits, it is one edit
+    // written three ways. The first is kept, because the prompt asks for the most specific first.
+    if (index !== null) {
+      if (seenEntries.has(index)) continue;
+      seenEntries.add(index);
+    }
+    const evidence = String(raw.evidence || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    const gap = String(raw.gap || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    const item = {
       target,
       about: target === 'experience' ? about : '',
       advice: advice.slice(0, 400),
-    });
+    };
+    // Only present when the analysis actually said it: an absent index is not index 0, and an empty
+    // gap is not a gap — the page treats "no index" as "match by name" and "no gap" as "say nothing".
+    if (index !== null) item.index = index;
+    if (evidence) item.evidence = evidence;
+    if (gap) item.gap = gap;
+    cleaned.push(item);
     if (cleaned.length >= 6) break;
   }
   return cleaned;

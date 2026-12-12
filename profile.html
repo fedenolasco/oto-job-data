@@ -720,7 +720,7 @@
     /* Advice from the last analysed job. It sits above the box it is about, in the accent colour,
        and is visibly not part of the text: a coloured left edge, the model's words, one button. */
     .rw-advice-strip {
-      display: flex; gap: 10px; align-items: flex-start; justify-content: space-between;
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; justify-content: space-between;
       margin: 10px 0 6px; padding: 8px 10px;
       border-left: 3px solid var(--jm-primary);
       background: var(--jm-tag-bg); color: var(--jm-text);
@@ -741,6 +741,12 @@
     }
     .rw-advice-float h5 { margin: 0 0 4px; font-size: 13px; color: var(--jm-primary); }
     .rw-advice-float .rw-advice-meta { margin: 0 0 6px; font-weight: 600; }
+    /* Reading order inside a strip: the sentence, what it answers, what it builds on, then the button. */
+    .rw-advice-strip .rw-advice-gap,
+    .rw-advice-strip .rw-advice-evidence { flex: 1 1 100%; }
+    .rw-advice-strip .rw-advice-gap { order: 1; margin: 2px 0 0; font-size: 11px; color: var(--jm-text-secondary); }
+    .rw-advice-strip .rw-advice-evidence { order: 2; margin: 2px 0 0; font-size: 11px; font-style: italic; color: var(--jm-text-muted); }
+    .rw-advice-strip .rw-advice-run { order: 3; }
     .rw-advice-float .rw-advice-list { margin: 8px 0 0; padding-left: 16px; }
     .rw-advice-float .rw-advice-list li { margin-bottom: 6px; }
     .rw-advice-float .rw-advice-close {
@@ -1018,6 +1024,7 @@
   <script src="lib/backupData.js"></script>
   <script src="lib/profileSlots.js"></script>
   <script src="lib/rewriteState.js"></script>
+  <script src="lib/adviceMatch.js"></script>
   <script src="profile.js"></script>
 </body>
 </html>

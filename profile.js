@@ -598,7 +598,12 @@ function attachRewriteBar(textarea, key, kind, getContext, applyText, getAdvice)
    * the recommendation AND to keep the free-text path, and a checkbox that says which of the two is
    * about to happen is the smallest way to say it.
    */
-  const adviceNow = () => (typeof getAdvice === 'function' ? String(getAdvice() || '') : '');
+  const adviceNow = () => {
+    const got = typeof getAdvice === 'function' ? getAdvice() : '';
+    // A recommendation is an object now (its sentence, the gap it answers and the evidence it builds
+    // on); the bar only needs the sentence, so unwrap here rather than at five call sites.
+    return String((got && typeof got === 'object' ? got.advice : got) || '');
+  };
 
   /** Set (or clear) the advice this bar can use; called again when an analysis arrives. */
   bar.setAdvice = advice => {
@@ -752,7 +757,7 @@ function createExperienceEntry(exp, idx) {
     text => { profileData.experience[idx].description = text; },
     // Advice from the last analysed job, when it names this experience — empty otherwise, which is
     // what hides the "Use recommendation" checkbox on the boxes the advice is not about.
-    () => firstAdvice(adviceForExperience(exp)),
+    () => firstAdvice(adviceForExperience(exp, idx)),
   );
 
   // Remove button: splice this entry and re-render the entire list (indices shift)
@@ -2539,20 +2544,20 @@ function adviceForSummary() {
  * The match is deliberately loose on spelling and deliberately strict on evidence: any significant word
  * of `about` may match, and advice that names nothing is attached to no experience at all, because
  * advice shown against the wrong job is worse than advice not shown.
+ *
+ * Placement is now exact — the analysis' own index, or the entry named in full — because matching on
+ * shared words is what put one sentence above every entry whose title said "data" or "platform".
  */
-function adviceForExperience(exp) {
-  const hay = `${(exp && exp.title) || ''} ${(exp && exp.company) || ''}`.toLowerCase();
-  return adviceItems()
-    .filter(item => item.target === 'experience')
-    .filter(item => {
-      const words = String(item.about || '').toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 3);
-      return words.length > 0 && words.some(word => hay.includes(word));
-    })
-    .map(item => item.advice);
+function adviceForExperience(exp, index) {
+  const match = window.JMAdviceMatch;
+  if (!match) return [];
+  return match.forExperience(adviceItems(), exp, index);
 }
 
 function firstAdvice(list) {
-  return (Array.isArray(list) && list[0]) || '';
+  // The whole item, not its sentence: the strip shows what the advice answers, and dropping to a
+  // string here is how the gap and the evidence would silently disappear.
+  return (Array.isArray(list) && list[0]) || null;
 }
 
 /**
@@ -2561,11 +2566,13 @@ function firstAdvice(list) {
  * options as Rewrite with AI, so the prompt is filled, the checkbox ticked, and the decision left there.
  */
 function adviceStrip(advice, textarea) {
+  const item = advice && typeof advice === 'object' ? advice : { advice: String(advice || '') };
+  const sentence = String(item.advice || '');
   const strip = document.createElement('div');
   strip.className = 'rw-advice-strip';
   const text = document.createElement('p');
   text.className = 'rw-advice-text';
-  text.textContent = advice; // model output is data, never markup
+  text.textContent = sentence; // model output is data, never markup
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'btn btn-secondary btn-sm rw-advice-run';
@@ -2576,13 +2583,28 @@ function adviceStrip(advice, textarea) {
     const prompt = bar.querySelector('.rw-prompt');
     const box = bar.querySelector('.rw-use-rec-box');
     const wrap = bar.querySelector('.rw-use-rec');
-    if (prompt) prompt.value = advice;
+    if (prompt) prompt.value = sentence;
     if (box) box.checked = true;
     if (wrap) wrap.style.display = '';
     bar.scrollIntoView({ behavior: 'smooth', block: 'center' });
     if (prompt) prompt.focus();
   });
-  strip.append(text, button);
+  // What this advice answers, when the analysis said. It is the difference between "add a bullet" and
+  // "add a bullet because the posting asks for the trade-off this entry does not show".
+  strip.append(text);
+  if (item.gap) {
+    const gap = document.createElement('p');
+    gap.className = 'rw-advice-gap';
+    gap.textContent = `To match: ${item.gap}`;
+    strip.appendChild(gap);
+  }
+  strip.appendChild(button);
+  if (item.evidence) {
+    const evidence = document.createElement('p');
+    evidence.className = 'rw-advice-evidence';
+    evidence.textContent = `Builds on what this entry already says: ${item.evidence}`;
+    strip.appendChild(evidence);
+  }
   return strip;
 }
 
@@ -2606,7 +2628,7 @@ function syncAdviceBars() {
     const box = entry.querySelector('textarea[data-field="description"]');
     const bar = box && box.nextElementSibling;
     if (box && bar && bar.classList.contains('rewrite-bar') && bar.setAdvice) {
-      bar.setAdvice(exp ? firstAdvice(adviceForExperience(exp)) : '');
+      bar.setAdvice(exp ? firstAdvice(adviceForExperience(exp, index)) : '');
     }
   });
 }
@@ -2620,7 +2642,7 @@ function renderAdviceStrips() {
   document.querySelectorAll('#experienceList .entry').forEach((entry, index) => {
     const exp = (profileData.experience || [])[index];
     const box = entry.querySelector('textarea[data-field="description"]');
-    if (box && exp) placeAdviceStrip(box, firstAdvice(adviceForExperience(exp)));
+    if (box && exp) placeAdviceStrip(box, firstAdvice(adviceForExperience(exp, index)));
   });
 }
 
