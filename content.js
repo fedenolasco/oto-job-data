@@ -463,6 +463,13 @@
         --jm-shadow: rgba(59,130,246,0.15);
         --jm-nav-inactive-bg: #f1f5f9;
         --jm-nav-inactive-text: #64748b;
+        --jm-good-bg: #d1fae5;
+        --jm-good-text: #065f46;
+        --jm-bad-bg: #fee2e2;
+        --jm-bad-text: #b91c1c;
+        --jm-warn-bg: #fef3c7;
+        --jm-warn-text: #92400e;
+
       }
 
       #jm-panel.theme-dark {
@@ -481,6 +488,13 @@
         --jm-shadow: rgba(0,0,0,0.3);
         --jm-nav-inactive-bg: #334155;
         --jm-nav-inactive-text: #94a3b8;
+        --jm-good-bg: #133a2a;
+        --jm-good-text: #6ee7b7;
+        --jm-bad-bg: #3d1620;
+        --jm-bad-text: #fca5a5;
+        --jm-warn-bg: #3a2e12;
+        --jm-warn-text: #fbbf24;
+
       }
 
       /* Otomuzo — the house skin: olive-lime accent on the OTØ dark surface. */
@@ -500,6 +514,13 @@
         --jm-shadow: rgba(0,0,0,0.45);
         --jm-nav-inactive-bg: #22272f;
         --jm-nav-inactive-text: #9aa6b4;
+        --jm-good-bg: #26310f;
+        --jm-good-text: #cddc39;
+        --jm-bad-bg: #3a1c1f;
+        --jm-bad-text: #ff9a9a;
+        --jm-warn-bg: #33290f;
+        --jm-warn-text: #f0c959;
+
       }
       /* Primary buttons carry dark text on lime, not white on lime. */
       #jm-panel.theme-otomuzo .jm-btn-primary,
@@ -530,6 +551,13 @@
         --jm-shadow: rgba(217,119,6,0.15);
         --jm-nav-inactive-bg: #fef3c7;
         --jm-nav-inactive-text: #92400e;
+        --jm-good-bg: #ecfccb;
+        --jm-good-text: #3f6212;
+        --jm-bad-bg: #fee2e2;
+        --jm-bad-text: #b91c1c;
+        --jm-warn-bg: #fef3c7;
+        --jm-warn-text: #92400e;
+
       }
 
       #jm-panel {
@@ -801,9 +829,12 @@
       }
       .jm-advice-note.ready { display: block; }
       .jm-advice-note.empty { display: block; background: var(--jm-hover-bg); border-left-color: var(--jm-text-muted); color: var(--jm-text-secondary); }
+      /* Every state of a message is a theme colour. The pale-red and pale-green defaults were the
+         light theme's, and on the dark panel they arrived as slabs of somebody else's palette. */
       .jm-status.info { display: block; background: var(--jm-tag-bg); color: var(--jm-tag-text); }
-      .jm-status.error { display: block; background: #fee2e2; color: #dc2626; }
-      .jm-status.success { display: block; background: #d1fae5; color: #059669; }
+      .jm-status.error { display: block; background: var(--jm-bad-bg); color: var(--jm-bad-text); }
+      .jm-status.success { display: block; background: var(--jm-good-bg); color: var(--jm-good-text); }
+      .jm-status.warn { display: block; background: var(--jm-warn-bg); color: var(--jm-warn-text); }
 
       /* Loading spinner */
       .jm-spinner {

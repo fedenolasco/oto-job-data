@@ -159,13 +159,25 @@ function sendMessage(msg) {
  * Briefly displays a toast notification at the bottom of the page.
  * The 'show' class triggers a CSS transition; it is removed after 2.5 s.
  *
+ * `kind` paints the message in the current theme: `good` for something that worked, `error` for
+ * something that did not, `info` for anything else. A refusal must not look like a success — the
+ * colour is the only thing that separates "Settings saved!" from "Error: no API key".
+ *
  * @param {string} msg - Human-readable message to display.
+ * @param {'good'|'error'|'info'} [kind] - What the message reports.
  */
-function showToast(msg) {
+function showToast(msg, kind = 'info') {
   const el = document.getElementById('toast');
+  if (!el) return;
   el.textContent = msg;
+  el.classList.remove('good', 'error', 'info');
+  el.classList.add(kind);
+  // Restart the transition even when a second toast arrives while the first is still on screen.
+  el.classList.remove('show');
+  void el.offsetWidth;
   el.classList.add('show');
-  setTimeout(() => el.classList.remove('show'), 2500);
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => el.classList.remove('show'), 2500);
 }
 
 /**
@@ -919,11 +931,11 @@ document.getElementById('saveProfileBtn').addEventListener('click', async () => 
 
   // ── Basic validation (only if fields are filled in) ──
   if (profileData.email && (!/[@]/.test(profileData.email) || !/[.]/.test(profileData.email))) {
-    showToast('Please enter a valid email address');
+    showToast('Please enter a valid email address', 'error');
     return;
   }
   if (profileData.phone && (profileData.phone.replace(/\D/g, '').length < 10)) {
-    showToast('Please enter a valid phone number');
+    showToast('Please enter a valid phone number', 'error');
     return;
   }
 
@@ -934,9 +946,9 @@ document.getElementById('saveProfileBtn').addEventListener('click', async () => 
     await chrome.storage.local.set({ profileSlots });
     updateSlotButtons();
     markProfileClean();
-    showToast('Profile saved!');
+    showToast('Profile saved!', 'good');
   } catch (err) {
-    showToast('Error saving: ' + err.message);
+    showToast('Error saving: ' + err.message, 'error');
   }
 });
 
@@ -1190,7 +1202,7 @@ function prefillQAFromProfile(profile) {
 
   if (filled > 0) {
     renderQA();
-    showToast(`Auto-filled ${filled} Q&A answers from your resume.`);
+    showToast(`Auto-filled ${filled} Q&A answers from your resume.`, 'good');
   }
 }
 
@@ -1358,9 +1370,9 @@ document.getElementById('loadDefaultQABtn').addEventListener('click', () => {
     }
   }
   if (added === 0) {
-    showToast('All common questions already loaded.');
+    showToast('All common questions already loaded.', 'info');
   } else {
-    showToast(`Added ${added} common questions. Fill in your answers and save.`);
+    showToast(`Added ${added} common questions. Fill in your answers and save.`, 'good');
   }
   renderQA();
   // Reveal the category filter now that we have categorised entries
@@ -1389,7 +1401,7 @@ document.querySelectorAll('.qa-filter-btn').forEach(btn => {
  */
 document.getElementById('addQABtn').addEventListener('click', () => {
   if (qaList.length >= 200) {
-    showToast('Q&A list is limited to 200 entries. Please remove some before adding new ones.');
+    showToast('Q&A list is limited to 200 entries. Please remove some before adding new ones.', 'error');
     return;
   }
   qaList.push({ question: '', answer: '', category: 'custom' });
@@ -1403,9 +1415,9 @@ document.getElementById('addQABtn').addEventListener('click', () => {
 document.getElementById('saveQABtn').addEventListener('click', async () => {
   try {
     await sendMessage({ type: 'SAVE_QA_LIST', qaList });
-    showToast('Q&A answers saved!');
+    showToast('Q&A answers saved!', 'good');
   } catch (err) {
-    showToast('Error: ' + err.message);
+    showToast('Error: ' + err.message, 'error');
   }
 });
 
@@ -1745,7 +1757,7 @@ document.getElementById('testConnBtn').addEventListener('click', async () => {
 /** "Save Settings" button — delegates to saveSettings() then shows a toast. */
 document.getElementById('saveSettingsBtn').addEventListener('click', async () => {
   await saveSettings();
-  showToast('Settings saved!');
+  showToast('Settings saved!', 'good');
 });
 
 /**
@@ -2077,11 +2089,11 @@ function renderAppliedJobs(jobs) {
     btn.addEventListener('click', async () => {
       try {
         await sendMessage({ type: 'DELETE_APPLIED_JOB', jobId: btn.dataset.id });
-        showToast('Job removed.');
+        showToast('Job removed.', 'good');
         // Reload the full list so the deleted row is gone and the count is correct
         loadAppliedJobs();
       } catch (err) {
-        showToast('Error: ' + err.message);
+        showToast('Error: ' + err.message, 'error');
       }
     });
   });
@@ -2230,7 +2242,7 @@ document.querySelectorAll('.profile-slot-btn').forEach(btn => {
       profile: profileSlots[activeSlot] || null  // null signals an empty slot to the background
     });
     updateSlotButtons();
-    showToast(`Switched to ${slotNames[activeSlot]}.`);
+    showToast(`Switched to ${slotNames[activeSlot]}.`, 'good');
   });
 });
 
@@ -2244,7 +2256,7 @@ document.getElementById('saveSlotNameBtn').addEventListener('click', async () =>
   slotNames[activeSlot] = name;
   await chrome.storage.local.set({ slotNames });
   updateSlotButtons();
-  showToast('Profile renamed.');
+  showToast('Profile renamed.', 'good');
 });
 
 /**
@@ -2281,7 +2293,7 @@ document.getElementById('copySlotBtn').addEventListener('click', async () => {
   // Switch to the copy so the next edit lands in the slot the user is about to work on.
   const targetButton = document.querySelector(`.profile-slot-btn[data-slot="${targetSlot}"]`);
   if (targetButton) targetButton.click();
-  showToast(`Copied to ${targetLabel}. Edit it, then Save Profile.`);
+  showToast(`Copied to ${targetLabel}. Edit it, then Save Profile.`, 'good');
 });
 
 // ─── Stats dashboard ──────────────────────────────────────────────────────────

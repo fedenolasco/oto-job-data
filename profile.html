@@ -24,6 +24,14 @@
       --jm-shadow: rgba(59,130,246,0.15);
       --jm-page-bg: #f0f2f5;
       --jm-header-bg: #3b82f6;
+      --jm-good-bg: #d1fae5;
+      --jm-good-text: #065f46;
+      --jm-bad-bg: #fee2e2;
+      --jm-bad-text: #b91c1c;
+      --jm-warn-bg: #fef3c7;
+      --jm-warn-text: #92400e;
+      --jm-toast-bg: #1e293b;
+      --jm-toast-text: #ffffff;
     }
 
     body.theme-dark {
@@ -42,6 +50,14 @@
       --jm-shadow: rgba(0,0,0,0.3);
       --jm-page-bg: #0f172a;
       --jm-header-bg: #1e3a5f;
+      --jm-good-bg: #133a2a;
+      --jm-good-text: #6ee7b7;
+      --jm-bad-bg: #3d1620;
+      --jm-bad-text: #fca5a5;
+      --jm-warn-bg: #3a2e12;
+      --jm-warn-text: #fbbf24;
+      --jm-toast-bg: #0f172a;
+      --jm-toast-text: #f1f5f9;
     }
 
     body.theme-warm {
@@ -60,6 +76,14 @@
       --jm-shadow: rgba(217,119,6,0.15);
       --jm-page-bg: #fffbf5;
       --jm-header-bg: #d97706;
+      --jm-good-bg: #ecfccb;
+      --jm-good-text: #3f6212;
+      --jm-bad-bg: #fee2e2;
+      --jm-bad-text: #b91c1c;
+      --jm-warn-bg: #fef3c7;
+      --jm-warn-text: #92400e;
+      --jm-toast-bg: #451a03;
+      --jm-toast-text: #fffbf5;
     }
 
     /* Otomuzo — the house skin and the default. The same palette as the side panel
@@ -81,6 +105,14 @@
       --jm-shadow: rgba(0,0,0,0.45);
       --jm-page-bg: #14171c;
       --jm-header-bg: #14171c;
+      --jm-good-bg: #26310f;
+      --jm-good-text: #cddc39;
+      --jm-bad-bg: #3a1c1f;
+      --jm-bad-text: #ff9a9a;
+      --jm-warn-bg: #33290f;
+      --jm-warn-text: #f0c959;
+      --jm-toast-bg: #1b1f26;
+      --jm-toast-text: #e7ecf3;
     }
 
     /* Lime takes dark text on it, never white. */
@@ -229,9 +261,9 @@
     .btn-primary:hover { background: var(--jm-primary-hover); }
     .btn-secondary { background: var(--jm-border); color: var(--jm-text-secondary); }
     .btn-secondary:hover { background: var(--jm-hover-bg); }
-    .btn-danger { background: #fee2e2; color: #dc2626; }
-    .btn-danger:hover { background: #fecaca; }
-    .btn-success { background: #d1fae5; color: #059669; }
+    .btn-danger { background: var(--jm-bad-bg); color: var(--jm-bad-text); }
+    .btn-danger:hover { background: var(--jm-bad-bg); filter: brightness(0.95); }
+    .btn-success { background: var(--jm-good-bg); color: var(--jm-good-text); }
     .btn-sm { padding: 6px 14px; font-size: 13px; }
 
     .btn:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -270,9 +302,9 @@
       display: none;
     }
 
-    .upload-status.success { display: block; background: #d1fae5; color: #059669; }
-    .upload-status.error { display: block; background: #fee2e2; color: #dc2626; }
-    .upload-status.loading { display: block; background: #dbeafe; color: #1e40af; }
+    .upload-status.success { display: block; background: var(--jm-good-bg); color: var(--jm-good-text); }
+    .upload-status.error { display: block; background: var(--jm-bad-bg); color: var(--jm-bad-text); }
+    .upload-status.loading { display: block; background: var(--jm-tag-bg); color: var(--jm-tag-text); }
 
     /* Skills tags */
     .skills-container {
@@ -427,22 +459,39 @@
       display: none;
     }
 
-    .test-result.success { display: block; background: #d1fae5; color: #059669; }
-    .test-result.error { display: block; background: #fee2e2; color: #dc2626; }
+    .test-result.success { display: block; background: var(--jm-good-bg); color: var(--jm-good-text); }
+    .test-result.error { display: block; background: var(--jm-bad-bg); color: var(--jm-bad-text); }
 
+    /* A toast is a surface, not a line of text. It used to paint itself with `--jm-text`, which in a
+       dark theme is near-white — so the message arrived as white on near-white and its class (`good`,
+       `error`) could not be seen at all. */
     .toast {
       position: fixed;
       bottom: 24px;
       right: 24px;
-      padding: 12px 24px;
-      background: var(--jm-text, #1e293b);
-      color: white;
+      max-width: min(420px, calc(100vw - 48px));
+      padding: 12px 20px;
+      background: var(--jm-toast-bg);
+      color: var(--jm-toast-text);
+      border: 1px solid var(--jm-border);
+      border-left: 3px solid var(--jm-primary);
       border-radius: 8px;
       font-size: 14px;
+      line-height: 1.45;
+      box-shadow: 0 10px 28px var(--jm-shadow);
       z-index: 9999;
       opacity: 0;
       transform: translateY(10px);
-      transition: all 0.3s;
+      transition: opacity 0.25s, transform 0.25s;
+      pointer-events: none;
+    }
+
+    .toast.good  { border-left-color: var(--jm-good-text); }
+    .toast.warn  { border-left-color: var(--jm-warn-text); }
+    .toast.error {
+      background: var(--jm-bad-bg);
+      color: var(--jm-bad-text);
+      border-color: var(--jm-bad-text);
     }
 
     .toast.show { opacity: 1; transform: translateY(0); }
@@ -541,9 +590,9 @@
       text-align: center;
     }
 
-    .score-badge-green { background: #d1fae5; color: #059669; }
-    .score-badge-amber { background: #fef3c7; color: #92400e; }
-    .score-badge-red { background: #fee2e2; color: #dc2626; }
+    .score-badge-green { background: var(--jm-good-bg); color: var(--jm-good-text); }
+    .score-badge-amber { background: var(--jm-warn-bg); color: var(--jm-warn-text); }
+    .score-badge-red { background: var(--jm-bad-bg); color: var(--jm-bad-text); }
 
     .applied-empty {
       text-align: center;
@@ -640,8 +689,8 @@
       min-height: 16px;
       color: var(--jm-text-secondary);
     }
-    .refresh-status.error   { color: #b91c1c; }
-    .refresh-status.success { color: #15803d; }
+    .refresh-status.error   { color: var(--jm-bad-text); }
+    .refresh-status.success { color: var(--jm-good-text); }
     .muted-link {
       font-size: 11px;
       color: var(--jm-text-secondary);
@@ -655,11 +704,11 @@
     /* ── AI rewrite controls ─────────────────────────────────────── */
     .rewrite-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
     .rewrite-bar .rw-prompt { flex: 1 1 240px; margin-bottom: 0; font-size: 12px; padding: 6px 8px; }
-    .rewrite-bar .rw-status { font-size: 11px; color: #64748b; }
-    .rewrite-bar .rw-status.error { color: #b91c1c; }
+    .rewrite-bar .rw-status { font-size: 11px; color: var(--jm-text-muted); }
+    .rewrite-bar .rw-status.error { color: var(--jm-bad-text); }
     .rewrite-bar .rw-status.working::before {
       content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px;
-      border: 2px solid #cbd5e1; border-top-color: #2563eb; border-radius: 50%;
+      border: 2px solid var(--jm-border); border-top-color: var(--jm-primary); border-radius: 50%;
       animation: rw-spin 0.7s linear infinite; vertical-align: -1px;
     }
     @keyframes rw-spin { to { transform: rotate(360deg); } }
