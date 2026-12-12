@@ -1176,20 +1176,10 @@
         max-width: 100%;
       }
 
-      /* Backdrop (transparent overlay to capture outside clicks) */
-      .jm-backdrop {
-        position: fixed;
-        top: 0;
-        left: 0;
-        width: 100vw;
-        height: 100vh;
-        background: transparent;
-        z-index: 2147483645;
-        /* Host has pointer-events:none to never block page clicks on the
-           rest of the viewport; backdrop opts back in so click-outside
-           still closes the panel. */
-        pointer-events: auto;
-      }
+      /* Backdrop: removed — see below */
+      /* The click-outside backdrop is deliberately gone: it covered the whole viewport while the
+         panel was open, so scrolling or clicking the advert closed the panel. The page stays usable
+         and the panel closes from its own button or Escape. */
 
       /* Toggle button (outside panel) */
       .jm-toggle {
@@ -2468,8 +2458,10 @@
    * When opening, also triggers checkIfApplied() and loadJobNotes()
    * so the panel always reflects the latest state for the current URL.
    */
-  // Reference to the backdrop element inside the panel's shadow DOM
-  let _backdropEl = null;
+  // No click-outside backdrop. It used to cover the whole viewport while the panel was open, which
+  // meant reading the advert — scrolling it, selecting a line, clicking anything — closed the panel.
+  // The owner asked for the panel to stay while he scrolls the ad, so the page stays interactive and
+  // the panel closes from its own button or Escape.
   // Reference to the escape key handler so we can add/remove it
   let _escHandler = null;
 
@@ -2497,16 +2489,6 @@
     }
 
     if (panelOpen) {
-      // Create backdrop inside the shadow DOM
-      if (!_backdropEl) {
-        _backdropEl = document.createElement('div');
-        _backdropEl.className = 'jm-backdrop';
-        _backdropEl.addEventListener('click', () => togglePanel());
-        shadowRoot.insertBefore(_backdropEl, shadowRoot.firstChild.nextSibling);
-      } else {
-        _backdropEl.style.display = 'block';
-      }
-
       panelRoot.classList.add('open');
       panel.classList.add('open');
 
@@ -2531,9 +2513,6 @@
     } else {
       panel.classList.remove('open');
       panelRoot.classList.remove('open');
-
-      // Hide backdrop
-      if (_backdropEl) _backdropEl.style.display = 'none';
 
       // Remove Escape key handler
       if (_escHandler) {
