@@ -101,6 +101,7 @@
   let _activeSlot = 0;                                  // Currently selected slot index (0-2)
   let _slotNames  = [];            // legacy mirror; the meta carries the name
   let _slotMeta   = [];            // { name, locked, job, review } per slot
+  let _job        = null;          // { role, company, url } when this page is a job advert
   let _slots      = [];            // the profiles themselves
   let _slotHasData = [false, false, false];             // Whether each slot has a profile loaded
 
@@ -1935,6 +1936,13 @@
         gap: 4px;
         flex-wrap: wrap;
       }
+      /* A chip is read before it is pressed: no ellipsis, no fixed width, wrap the row instead. */
+      .jm-switch-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        max-width: 100%;
+      }
       .jm-switch-pill {
         font-size: 11px;
         padding: 3px 10px;
@@ -1944,10 +1952,11 @@
         color: var(--jm-text-secondary);
         cursor: pointer;
         transition: all 0.15s;
-        white-space: nowrap;
-        max-width: 90px;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        white-space: normal;
+        overflow: visible;
+        text-overflow: clip;
+        text-align: left;
+        max-width: 100%;
       }
       .jm-switch-pill:hover:not(:disabled) {
         border-color: var(--jm-primary);
@@ -1959,6 +1968,17 @@
         color: white;
         font-weight: 600;
       }
+      .jm-switch-edit {
+        font-size: 11px;
+        line-height: 1;
+        padding: 3px 6px;
+        border-radius: 12px;
+        border: 1.5px solid var(--jm-border);
+        background: transparent;
+        color: var(--jm-text-secondary);
+        cursor: pointer;
+      }
+      .jm-switch-edit:hover { background: var(--jm-hover-bg); color: var(--jm-text); }
       .jm-switch-pill:disabled {
         opacity: 0.35;
         cursor: not-allowed;
@@ -2681,6 +2701,23 @@
    * Called when the panel opens so the switcher always reflects current storage.
    * @async
    */
+  /**
+   * The job this page carries, or null when the page is not a job advert.
+   *
+   * The RESUME row is per-job: the panel shows the master and the one resume tailored for *this*
+   * advert. On any other page there is nothing to tailor, so only the master is offered — and the
+   * Analyse Job button is right there for a page that turns out to be an advert.
+   */
+  function currentJobContext() {
+    try {
+      const jd = extractJobDescription();
+      if (!jd || jd.length < 50) return null;
+      return { role: extractTitle(), company: extractCompany(), url: pageUrl };
+    } catch (e) {
+      return null;
+    }
+  }
+
   async function loadSlotState() {
     try {
       const result = await chrome.storage.local.get(['profileSlots', 'activeProfileSlot', 'slotNames', 'slotMeta']);
@@ -2689,6 +2726,7 @@
       _slotMeta    = Array.isArray(result.slotMeta) ? result.slotMeta : [];
       _slots       = result.profileSlots || [];
       _slotHasData = _slots.map(s => !!s);
+      _job = currentJobContext();
       renderSlotSwitcher();
     } catch (e) { /* ignore — switcher stays hidden */ }
   }
@@ -2706,19 +2744,42 @@
     const B = window.JMResumeBuild;
     container.innerHTML = '';
     const rows = B
-      ? B.panelSlots(_slots, _slotMeta)
+      ? B.panelSlots(_slots, _slotMeta, _job)
       : [{ index: 0, label: 'Master', occupied: true }];
     rows.forEach(row => {
-      const btn = document.createElement('button');
-      btn.className = 'jm-switch-pill' + (row.index === _activeSlot ? ' active' : '');
-      btn.textContent = row.label;
-      btn.title = row.index === 0
-        ? 'The master resume — open it in Profile'
-        : (row.occupied ? 'Open this resume in Profile' : 'Free slot — open Profile to fill it');
-      // Free slots are clickable too: opening one is how it stops being free.
-      btn.addEventListener('click', () => openSlotInProfile(row.index));
-      container.appendChild(btn);
+      // Two functions, two controls: the pill selects, the pencil edits in Profile. A single control
+      // that did both would move the analysis to another resume every time someone meant to edit.
+      const item = document.createElement('span');
+      item.className = 'jm-switch-item';
+
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = 'jm-switch-pill' + (row.index === _activeSlot ? ' active' : '');
+      pill.textContent = row.label;
+      pill.title = 'Use this resume for the analysis';
+      pill.addEventListener('click', () => { void selectSlotOnly(row.index); });
+
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'jm-switch-edit';
+      edit.textContent = '\u270E';
+      edit.setAttribute('aria-label', 'Edit ' + row.label + ' in Profile');
+      edit.title = 'Edit ' + row.label + ' in Profile';
+      edit.addEventListener('click', () => { void openSlotInProfile(row.index); });
+
+      item.append(pill, edit);
+      container.appendChild(item);
     });
+  }
+
+  /** Select a slot for this page's analysis, without leaving the advert. */
+  async function selectSlotOnly(slotIndex) {
+    if (slotIndex === _activeSlot) return;
+    await switchSlot(slotIndex);
+    setStatus('Now analysing with ' + (window.JMResumeBuild
+      ? window.JMResumeBuild.displayName(_slotMeta[slotIndex], slotIndex, !!_slots[slotIndex])
+      : 'that resume') + '. Click Analyze Job.', 'success');
+    setTimeout(clearStatus, 2500);
   }
 
   /**
@@ -2730,9 +2791,11 @@
    */
   async function openSlotInProfile(slotIndex) {
     try {
-      if (slotIndex !== _activeSlot) await switchSlot(slotIndex);
-      const url = chrome.runtime.getURL('profile.html#slot=' + slotIndex);
-      window.open(url, '_blank', 'noopener');
+      // The background opens the tab. `window.open` from this script is refused with
+      // ERR_BLOCKED_BY_CLIENT when it runs inside a job board's sandboxed iframe — which is what the
+      // user saw — and is pop-up-blocked on some sites even in the top frame.
+      const response = await sendMessage({ type: 'OPEN_PROFILE', slot: slotIndex });
+      if (response && response.success === false) throw new Error(response.error || 'the extension refused');
     } catch (e) {
       setStatus('Could not open that resume: ' + e.message, 'error');
     }

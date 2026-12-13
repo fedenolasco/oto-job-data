@@ -87,26 +87,44 @@ describe('clearing a slot', () => {
 });
 
 describe('what the panel RESUME row offers', () => {
-  it('shows the master, every occupied slot, and one free destination', () => {
-    const rows = B.panelSlots([master, tailored('One'), null, tailored('Three')], []);
-    expect(rows.map(r => r.index)).toEqual([0, 1, 3, 2]);
+  const job = { role: 'Principal AI Architect', company: 'Presidio', url: 'https://jobs.test/1' };
+  const metaFor = (name, job_) => ({ name, locked: false, job: job_ || null, review: { summary: false, skills: false, experience: {} }, generatedAt: '' });
+
+  it('offers only the master when the page is not a job advert', () => {
+    // The user: "If user is not on a job ad then only master shows."
+    const rows = B.panelSlots([master, tailored('One'), null], [], null);
+    expect(rows.map(r => r.index)).toEqual([0]);
     expect(rows[0].label).toBe('Master');
-    // Slot 2 holds a resume but has no name: Unnamed, never Free.
-    expect(rows[1].label).toBe('SLOT 2 · Unnamed');
-    expect(rows[3].occupied).toBe(false);
   });
 
-  it('offers the first free slot that is not already listed', () => {
-    const rows = B.panelSlots([master, null, null], []);
+  it('offers the master and the one resume tailored for this advert', () => {
+    const rows = B.panelSlots(
+      [master, tailored('One'), tailored('Two')],
+      [metaFor('Master'), metaFor('Principal AI Architect (Presidio)', job), metaFor('Head of Data (Orsted)', { role: 'Head of Data', company: 'Orsted', url: 'https://jobs.test/2' })],
+      job,
+    );
     expect(rows.map(r => r.index)).toEqual([0, 1]);
-    expect(rows[1].occupied).toBe(false);
+    expect(rows[1].label).toBe('SLOT 2 · Principal AI Architect (Presidio)');
   });
 
-  it('does not invent a free slot when all ten are taken', () => {
-    const slots = [master];
-    for (let i = 1; i < 10; i += 1) slots.push(tailored(`Role ${i}`));
-    const rows = B.panelSlots(slots, []);
-    expect(rows.length).toBe(10);
-    expect(rows.every(r => r.occupied)).toBe(true);
+  it('offers only the master on a job whose resume has not been made yet', () => {
+    const rows = B.panelSlots([master, tailored('Two')], [metaFor('Master'), metaFor('Head of Data (Orsted)', { role: 'Head of Data', company: 'Orsted' })], job);
+    expect(rows.map(r => r.index)).toEqual([0]);
+  });
+
+  it('matches a job by URL, and falls back to role and company', () => {
+    const byUrl = B.panelSlots([master, tailored('One')], [metaFor('Master'), metaFor('Principal', { role: 'Principal AI Architect', company: 'Presidio', url: 'https://jobs.test/1' })], job);
+    expect(byUrl.map(r => r.index)).toEqual([0, 1]);
+    const byName = B.panelSlots([master, tailored('One')], [metaFor('Master'), metaFor('Principal', { role: 'Principal AI Architect', company: 'Presidio' })], { role: 'Principal AI Architect', company: 'Presidio' });
+    expect(byName.map(r => r.index)).toEqual([0, 1]);
+  });
+
+  it('never shows a second tailored resume, even when several exist', () => {
+    const rows = B.panelSlots(
+      [master, tailored('One'), tailored('Two')],
+      [metaFor('Master'), metaFor('A', job), metaFor('B', job)],
+      job,
+    );
+    expect(rows.filter(r => r.index > 0).length).toBe(1);
   });
 });

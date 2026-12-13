@@ -1133,6 +1133,21 @@ const handlers = {
 
   'GET_SETTINGS': (msg) => getSettings(),
 
+  /**
+   * Open the Profile page at a given resume slot.
+   *
+   * The panel asks the background rather than calling `window.open` itself: the content script also
+   * runs inside job boards' sandboxed iframes (`all_frames: true`), and a navigation from a sandboxed
+   * frame to a chrome-extension: URL is refused by the browser with ERR_BLOCKED_BY_CLIENT — which is
+   * exactly what the user saw. A tab opened from the extension's own context has no such parent.
+   */
+  'OPEN_PROFILE': async (msg) => {
+    const count = 10;
+    const slot = Number.isInteger(msg.slot) && msg.slot >= 0 && msg.slot < count ? msg.slot : 0;
+    await chrome.tabs.create({ url: chrome.runtime.getURL('profile.html#slot=' + slot), active: true });
+    return { opened: slot };
+  },
+
   'SAVE_QA_LIST': async (msg) => {
     if (msg.qaList && msg.qaList.length > 200) {
       throw new Error('Q&A list is limited to 200 entries. Please remove some before adding new ones.');
