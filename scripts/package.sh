@@ -111,7 +111,10 @@ if [[ "$STAGED" != "$VERSION" ]]; then
 fi
 
 OUT_DIR="dist"
-OUT="$OUT_DIR/jobmatchai-$VERSION${LABEL:+-$LABEL}.zip"
+# The artefact carries the product's name: a zip called jobmatchai-… for a build that says Otomuzo Job
+# on every screen is the first confusion a user meets.
+SLUG=$(node -e "import('./scripts/brand-slug.mjs').then(m => console.log(m.default(process.argv[1])))" "${OVERLAY:-}" 2>/dev/null || echo jobmatchai)
+OUT="$OUT_DIR/$SLUG-$VERSION${LABEL:+-$LABEL}.zip"
 mkdir -p "$OUT_DIR"
 rm -f "$OUT"
 # -X drops extra attributes; -D omits directory entries the store does not need.
