@@ -2411,7 +2411,9 @@ function updateSlotButtons() {
       const option = document.createElement('option');
       option.value = String(slot);
       // Say plainly whether the copy will overwrite something
-      option.textContent = `${label}${profileSlots[slot] ? ' (has data — will be replaced)' : ' (empty)'}`;
+      // A dash, not brackets: the label itself ends in "(Company)", so "(empty)" after it read as a
+      // second, contradictory parenthesis.
+      option.textContent = `${label} — ${profileSlots[slot] ? 'has a resume, will be replaced' : 'empty'}`;
       target.appendChild(option);
     }
     if (previous && target.querySelector(`option[value="${previous}"]`)) target.value = previous;

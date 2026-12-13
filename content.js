@@ -202,6 +202,171 @@
     } catch (e) { /* storage can be unavailable mid-navigation; the panel still shows the analysis */ }
   }
 
+  // ─── Tailoring slots ─────────────────────────────────────────────
+  // After an analysis, the master resume is copied into the slot this job is tailored in.
+  // `lib/slotFlow.js` decides which slot (and when to ask); this part writes, and says what it did.
+
+  function tailorHost() {
+    return shadowRoot.getElementById('jmTailor');
+  }
+
+  function showTailorNote(text, kind) {
+    const host = tailorHost();
+    if (!host) return;
+    host.className = 'jm-tailor' + (kind ? ' ' + kind : '');
+    host.textContent = '';
+    const line = document.createElement('span');
+    line.textContent = text;
+    host.appendChild(line);
+    host.style.display = 'block';
+  }
+
+  function clearTailorNote() {
+    const host = tailorHost();
+    if (host) {
+      host.style.display = 'none';
+      host.textContent = '';
+    }
+  }
+
+  /** What a slot is called on screen — the master is always Master. */
+  function slotLabel(names, meta, index) {
+    if (index === 0) return 'Master';
+    const named = (names && names[index]) || (meta && meta[index] && meta[index].name) || '';
+    return String(named).trim() || 'Resume ' + (index + 1);
+  }
+
+  async function readSlots() {
+    const store = await chrome.storage.local.get(['profileSlots', 'profile', 'slotNames', 'slotMeta', 'activeProfileSlot']);
+    const slots = Array.isArray(store.profileSlots) ? store.profileSlots.slice() : [null, null, null];
+    // Before slots existed there was one profile, stored as `profile`; it is the master.
+    if (!slots[0] && store.profile) slots[0] = store.profile;
+    return {
+      slots,
+      names: Array.isArray(store.slotNames) ? store.slotNames.slice() : ['Master', 'Resume 2', 'Resume 3'],
+      meta: Array.isArray(store.slotMeta) ? store.slotMeta.slice() : [],
+      activeSlot: Number.isInteger(store.activeProfileSlot) ? store.activeProfileSlot : 0,
+    };
+  }
+
+  /** Deep-copy the master into `index`, name the slot after the job, and make it the active one. */
+  async function copyMasterInto(state, index, job) {
+    const build = window.JMResumeBuild;
+    const flow = window.JMSlotFlow;
+    if (!build || !flow || index === flow.MASTER_SLOT) return false;
+    const out = build.copyDefaultIntoSlot(state.slots, state.meta, index, job);
+    const names = state.names.slice();
+    while (names.length <= index) names.push('');
+    names[index] = flow.slotNameFor(job);
+    await chrome.storage.local.set({
+      profileSlots: out.profiles,
+      slotMeta: out.meta,
+      slotNames: names,
+      activeProfileSlot: index,
+    });
+    return true;
+  }
+
+  /**
+   * Both tailored slots are taken: ask which to replace.
+   * Resolves the chosen index, or null when the user keeps both.
+   */
+  function askOverwrite(candidates, state, job) {
+    return new Promise(resolve => {
+      const host = tailorHost();
+      if (!host) {
+        resolve(null);
+        return;
+      }
+      host.className = 'jm-tailor warn';
+      host.textContent = '';
+      const question = document.createElement('p');
+      question.textContent =
+        'Both tailored resumes are in use. Which one should “' + window.JMSlotFlow.slotNameFor(job) + '” overwrite?';
+      host.appendChild(question);
+      const row = document.createElement('div');
+      row.className = 'jm-tailor-actions';
+      candidates.forEach(index => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'jm-btn jm-btn-secondary';
+        button.textContent = 'Overwrite ' + slotLabel(state.names, state.meta, index);
+        button.addEventListener('click', () => {
+          host.style.display = 'none';
+          resolve(index);
+        });
+        row.appendChild(button);
+      });
+      const keep = document.createElement('button');
+      keep.type = 'button';
+      keep.className = 'jm-btn';
+      keep.textContent = 'Keep both';
+      keep.addEventListener('click', () => {
+        host.style.display = 'none';
+        resolve(null);
+      });
+      row.appendChild(keep);
+      host.appendChild(row);
+      host.style.display = 'block';
+    });
+  }
+
+  async function ensureTailoringSlot(job) {
+    const flow = window.JMSlotFlow;
+    if (!flow) return;
+    let state;
+    try {
+      state = await readSlots();
+    } catch (e) {
+      return;
+    }
+    if (isStale()) return;
+
+    const decision = flow.chooseSlot({ slots: state.slots, meta: state.meta, job, activeSlot: state.activeSlot });
+
+    if (decision.action === 'no-master') {
+      showTailorNote(
+        'No master resume yet. Write or upload it on the Profile page — this analysis used whatever profile is there, and nothing was copied into a slot.',
+        'warn',
+      );
+      return;
+    }
+
+    if (decision.action === 'reuse') {
+      if (state.activeSlot !== decision.index) {
+        try {
+          await chrome.storage.local.set({ activeProfileSlot: decision.index });
+        } catch (e) {
+          return;
+        }
+        if (isStale()) return;
+        showTailorNote('Tailoring ' + slotLabel(state.names, state.meta, decision.index) + ' — open Profile to work on it.');
+      }
+      return;
+    }
+
+    if (decision.action === 'copy') {
+      const ok = await copyMasterInto(state, decision.index, job);
+      if (!ok || isStale()) return;
+      showTailorNote(
+        'Copied the master into “' + flow.slotNameFor(job) + '”. Open Profile to review its skills and summary for this job — a tailored CV is built only after every section is ticked.',
+      );
+      return;
+    }
+
+    const chosen = await askOverwrite(decision.candidates, state, job);
+    if (chosen == null) {
+      showTailorNote('Kept both resumes as they were. This analysis is not in a slot — copy it from Profile when you pick one.');
+      return;
+    }
+    const ok = await copyMasterInto(state, chosen, job);
+    if (!ok || isStale()) return;
+    showTailorNote(
+      'Overwrote ' + slotLabel(state.names, state.meta, chosen) + ' with the master, named “' + flow.slotNameFor(job) + '”. Open Profile to review it.',
+      'warn',
+    );
+  }
+
   // ─── Theme management ────────────────────────────────────────────
   // Themes: 'otomuzo' (default), 'blue', 'dark', 'warm'
   //
@@ -835,6 +1000,17 @@
       .jm-status.error { display: block; background: var(--jm-bad-bg); color: var(--jm-bad-text); }
       .jm-status.success { display: block; background: var(--jm-good-bg); color: var(--jm-good-text); }
       .jm-status.warn { display: block; background: var(--jm-warn-bg); color: var(--jm-warn-text); }
+      /* The tailoring note and, when both slots are taken, the question of which to overwrite.
+         It is a surface with its own tokens: it must read in every theme, like every other message. */
+      .jm-tailor {
+        display: none; margin-top: 10px; padding: 10px 12px; border-radius: 8px;
+        font-size: 12px; line-height: 1.45;
+        border-left: 3px solid var(--jm-primary);
+        background: var(--jm-tag-bg); color: var(--jm-tag-text);
+      }
+      .jm-tailor.warn { background: var(--jm-warn-bg); color: var(--jm-warn-text); border-left-color: var(--jm-warn-text); }
+      .jm-tailor p { margin: 0 0 8px; }
+      .jm-tailor-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 
       /* Loading spinner */
       .jm-spinner {
@@ -1848,6 +2024,7 @@
         <!-- Main content (default) -->
         <div class="jm-tab-content active" id="jmMainTab">
         <div class="jm-status" id="jmStatus"></div>
+        <div class="jm-tailor" id="jmTailor"></div>
 
         <div class="jm-job-info" id="jmJobInfo">
           <div class="jm-job-title" id="jmJobTitle"></div>
@@ -3284,6 +3461,9 @@
       renderAnalysis(response);
       showAdviceNote(response);
       clearStatus();
+      // The job is analysed against the master; this puts it into a resume slot, or asks which one
+      // to replace. Never a silent overwrite — see lib/slotFlow.js.
+      await ensureTailoringSlot({ role: title, company, url: pageUrl });
 
       // Show truncation notices if text was trimmed
       shadowRoot.getElementById('jmTruncNotice').style.display = response.jdTruncated ? 'block' : 'none';
