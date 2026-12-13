@@ -1,5 +1,10 @@
 # JobMatch AI
 
+> **Provenance.** This project is a modified derivative of [JobMatch AI](https://github.com/wadekarg/JobMatchAI).
+> The upstream repository carries no LICENSE file; its README shows an MIT badge, which is not a licence grant.
+> The upstream work is therefore not redistributed from here until that licence is confirmed. The additions made in
+> this repository are proprietary: all rights reserved. See NOTICE.md in a packaged build.
+
 **Smart Chrome Extension for Job Seekers** — Analyze any job posting against your resume, check H1B / PERM sponsorship history for the employer, get a match score and skill gap analysis, auto-fill applications, generate cover letters (with `.docx` / `.pdf` export), rewrite and tailor resume bullets, and track every job you apply to.
 
 [![Install from Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-Install_Free-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/jobmatch-ai-%E2%80%93-smart-resum/pfdlaofmcbmjnljfiembdcadcjjnlcia?hl=en-US)

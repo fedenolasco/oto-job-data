@@ -1979,6 +1979,13 @@
 
       /* The cover letter is a surface the user writes in, not a receipt. It takes the theme's own
          input colours and grows with the letter. */
+      .jm-about {
+        margin-top: 16px; padding-top: 10px;
+        border-top: 1px solid var(--jm-border);
+        font-size: 10px; line-height: 1.5; color: var(--jm-text-secondary);
+      }
+      .jm-about strong { font-weight: 600; }
+
       .jm-cover-source {
         font-size: 11px;
         color: var(--jm-text-secondary);
@@ -2240,6 +2247,11 @@
         </div>
 
         <!-- Tailored resume output -->
+        <!-- Provenance, in the product itself: this build is a modified derivative and says so. -->
+        <div class="jm-about" id="jmAbout">
+          Based on <strong>JobMatch AI</strong> (MIT) — modified. See NOTICE.md for what changed.
+        </div>
+
         <!-- Job notes (always visible) -->
         <div class="jm-notes-section">
           <h3>Notes</h3>

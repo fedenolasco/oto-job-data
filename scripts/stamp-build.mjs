@@ -63,7 +63,11 @@ if (brand.manifest || brand.panel) {
   const contentPath = path.join(stage, 'content.js');
   if (fs.existsSync(contentPath)) {
     const before = fs.readFileSync(contentPath, 'utf8');
-    const after = before.split('JobMatch AI').join(shortName || 'this extension');
+    // The attribution line must keep naming the upstream project: it is provenance, and rebranding it
+    // would turn "based on JobMatch AI" into a false claim about this build's own origin.
+    const attribution = 'Based on <strong>JobMatch AI</strong>';
+    const guarded = before.split(attribution).join('@@UPSTREAM@@');
+    const after = guarded.split('JobMatch AI').join(shortName || 'this extension').split('@@UPSTREAM@@').join(attribution);
     fs.writeFileSync(contentPath, after);
     const replaced = before.split('JobMatch AI').length - 1;
     if (replaced) console.log(`rebranded ${replaced} occurrences in content.js`);
@@ -86,6 +90,11 @@ claim of its own. If you intend to publish or redistribute it, confirm the upstr
 What this variant changes: resume slots with a lock and a review gate, per-experience skill tag
 lines, a house-style CV (PDF and DOCX), a gap-aware, editable cover letter, and the oto-contract
 capture overlay.
+
+The additions in this variant (resume slots, the review gate, skill tag lines, the CV, the cover
+letter work) are **proprietary: all rights reserved**, until the upstream licence is settled. They
+are not offered under the upstream project's terms, and the upstream project's terms are not changed
+by this notice.
 
 What it keeps on purpose: the OpenRouter attribution headers in \`aiService.js\` still name the
 upstream project, because they tell the API aggregator where the software comes from.
