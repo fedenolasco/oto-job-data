@@ -70,6 +70,24 @@ describe('the CV model', () => {
   });
 });
 
+describe('the two-page budget', () => {
+  it('passes at one and two pages', () => {
+    expect(globalThis.JMCvLayout.pageBudget(1)).toEqual({ ok: true, pages: 1, message: '' });
+    expect(globalThis.JMCvLayout.pageBudget(2).ok).toBe(true);
+  });
+
+  it('says what to do when the CV is longer than the house allows', () => {
+    const out = globalThis.JMCvLayout.pageBudget(3);
+    expect(out.ok).toBe(false);
+    expect(out.message).toContain('3 pages');
+    expect(out.message).toContain('Earlier Roles');
+  });
+
+  it('treats a missing count as one page rather than zero', () => {
+    expect(globalThis.JMCvLayout.pageBudget(undefined).pages).toBe(1);
+  });
+});
+
 describe('the build gate, in words', () => {
   it('says nothing when the CV may be built', () => {
     expect(gateMessage({ ok: true })).toBe('');

@@ -48,6 +48,7 @@
 
 import JSZip from './libs/jszip.esm.js';
 import { jsPDF } from './libs/jspdf.es.min.js';
+import { buildCvDocxParts } from './lib/cvDocx.mjs';
 import {
   callAI,           // Core function that sends a message array to the chosen AI provider
   PROVIDERS,        // Array of supported provider descriptors (id, name, models, …)
@@ -1187,6 +1188,28 @@ const handlers = {
 
   'GENERATE_COVER_LETTER': (msg) => handleGenerateCoverLetter(msg.jobDescription, msg.analysis, msg.jobMeta),
   'BUILD_COVER_LETTER_FILE': (msg) => handleBuildCoverLetterFile(msg),
+
+  /**
+   * Build the CV as a .docx from the model the CV page rendered.
+   *
+   * The page sends what it drew, not the profile: the document and the page cannot disagree about
+   * which roles were hidden, which moved to Earlier Roles, or what each tag line says.
+   */
+  'BUILD_CV_FILE': async (msg) => {
+    const model = msg && msg.model ? msg.model : {};
+    const slug = (value) => String(value || '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    const filename = ['CV', slug(model.name) || 'resume', slug(msg.slotLabel)]
+      .filter(Boolean).join(' - ') + '.docx';
+    const parts = buildCvDocxParts(model);
+    const zip = new JSZip();
+    for (const [path, xml] of Object.entries(parts)) zip.file(path, xml);
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    return {
+      bytesBase64: uint8ArrayToBase64(bytes),
+      mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      filename,
+    };
+  },
 
   'REWRITE_BULLETS': (msg) => handleRewriteBullets(msg.jobDescription, msg.missingSkills),
 

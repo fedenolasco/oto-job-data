@@ -33,6 +33,13 @@
     }
     .toolbar a { color: #eef1f2; }
 
+    .cv-warn {
+      max-width: 620px; margin: 14px auto 0; padding: 10px 14px;
+      background: #fff7e0; color: #6b4a00; border-left: 4px solid #b8860b;
+      border-radius: 6px; font-size: 13px;
+    }
+    @media print { .cv-warn { display: none !important; } }
+
     .gate {
       max-width: 620px; margin: 40px auto; padding: 20px 22px; background: #fff;
       border-left: 4px solid #b3261e; border-radius: 8px; font-size: 14px; line-height: 1.5;
@@ -108,8 +115,10 @@
     <span id="cvLabel">CV</span>
     <span class="spacer"></span>
     <button id="printBtn" type="button">Download PDF (print)</button>
+    <button id="docxBtn" type="button">Download DOCX</button>
     <a id="editLink" href="#">Edit this resume</a>
   </div>
+  <div class="cv-warn" id="cvWarn" style="display:none"></div>
   <div class="gate" id="gate" style="display:none">
     <h1 id="gateTitle">This CV is not ready</h1>
     <p id="gateText"></p>

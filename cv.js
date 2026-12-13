@@ -41,9 +41,13 @@
     return head;
   }
 
+  /**
+   * Experience as a list of blocks rather than one section: a section is taller than a page on a long
+   * CV, and a page that cannot fit a whole section would push the entire history to page two and leave
+   * page one holding a name.
+   */
   function renderRoles(roles) {
-    const section = el('section', 'cv-section');
-    section.appendChild(el('h2', 'cv-label', 'Experience'));
+    const blocks = [el('h2', 'cv-label', 'Experience')];
     roles.forEach(role => {
       const article = el('article', 'cv-role');
       const head = el('div', 'cv-role-head');
@@ -57,9 +61,9 @@
         role.skills.forEach(skill => skills.appendChild(el('span', null, skill)));
         article.appendChild(skills);
       }
-      section.appendChild(article);
+      blocks.push(article);
     });
-    return section;
+    return blocks;
   }
 
   /** One line per early role: dates, title, employer. No description — the house CV's own rule. */
@@ -113,19 +117,20 @@
    * CV arrives one page longer than the brief.
    */
   function paginate(sections) {
+    const blocks = sections.flat().filter(Boolean);
     const pagesHost = document.getElementById('pages');
     pagesHost.innerHTML = '';
     let page = el('div', 'page');
     pagesHost.appendChild(page);
     const limit = page.getBoundingClientRect().height || 1122; // A4 at 96dpi, before styles settle
 
-    sections.filter(Boolean).forEach(section => {
-      page.appendChild(section);
+    blocks.forEach(block => {
+      page.appendChild(block);
       if (page.scrollHeight > limit + 4) {
-        page.removeChild(section);
+        page.removeChild(block);
         page = el('div', 'page');
         pagesHost.appendChild(page);
-        page.appendChild(section);
+        page.appendChild(block);
       }
     });
 
@@ -188,10 +193,57 @@
     const toolbar = document.getElementById('toolbar');
     const label = document.getElementById('cvLabel');
     label.textContent = `${B ? B.displayName(entry, slot, !!profile) : 'CV'} · ${count} page${count === 1 ? '' : 's'}`;
+
+    // Two pages is the house rule; say when the CV has outgrown it rather than letting the count
+    // scroll past in a footer.
+    const budget = L.pageBudget(count);
+    const warn = document.getElementById('cvWarn');
+    if (!budget.ok && warn) {
+      warn.textContent = budget.message;
+      warn.style.display = 'block';
+    }
+
+    document.getElementById('docxBtn').addEventListener('click', () => downloadDocx(model, label.textContent, slot));
     const edit = document.getElementById('editLink');
     edit.href = `profile.html#slot=${slot}`;
     toolbar.style.display = 'flex';
     document.getElementById('printBtn').addEventListener('click', () => window.print());
+  }
+
+  /**
+   * The .docx of the same CV, built in the worker from the model this page drew.
+   *
+   * Sending the model rather than the profile is deliberate: the document cannot disagree with the
+   * page about a hidden role or a tag line, because it is given what the page already decided.
+   */
+  async function downloadDocx(model, slotLabel, slot) {
+    const button = document.getElementById('docxBtn');
+    const original = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Building…';
+    try {
+      const result = await chrome.runtime.sendMessage({ type: 'BUILD_CV_FILE', model, slotLabel });
+      if (!result || !result.bytesBase64) throw new Error((result && result.error) || 'no file came back');
+      const binary = atob(result.bytesBase64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      const blob = new Blob([bytes], { type: result.mime });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = result.filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      const warn = document.getElementById('cvWarn');
+      warn.textContent = 'Could not build the .docx: ' + (error && error.message ? error.message : error);
+      warn.style.display = 'block';
+    } finally {
+      button.disabled = false;
+      button.textContent = original;
+    }
   }
 
   function sectionWith(labelText, children) {
