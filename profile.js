@@ -62,11 +62,32 @@ let autosaveTimer = null;
 function markProfileDirty() {
   profileDirty = true;
   const btn = document.getElementById('saveProfileBtn');
-  if (btn) btn.style.background = '#f59e0b';
+  if (btn) btn.style.background = 'var(--jm-warn-bg)';
 
-  // Debounced autosave: reset timer on every change, save after 2s idle
-  if (autosaveTimer) clearTimeout(autosaveTimer);
-  autosaveTimer = setTimeout(() => autoSaveProfile(), 2000);
+  // The reminder shows whatever the setting: with auto-save on it is a two-second flicker that says the
+  // edit was noticed; with it off it is the only thing between a paragraph and a tab closed in the wrong
+  // second.
+  showSaveReminder();
+
+  if (jmAutoSave) {
+    // Debounced autosave: reset timer on every change, save after 2s idle
+    if (autosaveTimer) clearTimeout(autosaveTimer);
+    autosaveTimer = setTimeout(() => autoSaveProfile(), 2000);
+  } else if (autosaveTimer) {
+    clearTimeout(autosaveTimer);
+    autosaveTimer = null;
+  }
+}
+
+/** The floating "Unsaved changes" reminder. */
+function showSaveReminder() {
+  const chip = document.getElementById('saveReminder');
+  if (chip) chip.classList.add('show');
+}
+
+function hideSaveReminder() {
+  const chip = document.getElementById('saveReminder');
+  if (chip) chip.classList.remove('show');
 }
 
 /**
@@ -106,6 +127,7 @@ async function autoSaveProfile() {
  */
 function markProfileClean() {
   profileDirty = false;
+  hideSaveReminder();
   const btn = document.getElementById('saveProfileBtn');
   if (btn) btn.style.background = '';
 }
@@ -428,6 +450,8 @@ function populateProfileForm() {
   // Advice strips are placed after the rows exist — and re-placed on every re-render, because a new
   // experience row or a removed one changes which advice belongs where.
   if (typeof renderAdvice === 'function') renderAdvice();
+  // The review checklist is derived from the entries on screen, so it is redrawn with them.
+  if (typeof renderSlotState === 'function') renderSlotState();
   // The saved text was written into the boxes by code, which fires no `input` — so the summary kept the
   // height it had while empty until something else touched it. Fit every box now that it holds text.
   if (typeof refitTextareas === 'function') refitTextareas();
@@ -2117,6 +2141,18 @@ function renderAppliedJobs(jobs) {
 let activeSlot = 0;
 
 /**
+ * Per-slot state that is not part of the resume itself: its lock, the job it was tailored for, and
+ * which sections the user has reviewed.
+ *
+ * It sits beside `profileSlots` rather than inside a profile, because it describes the *slot* — a job
+ * and a review — not the candidate. `lib/resumeBuild.js` holds the rules; this file only draws them.
+ */
+let slotMeta = [];
+
+/** Auto-save on by default: that was the behaviour before there was a setting to turn it off. */
+let jmAutoSave = true;
+
+/**
  * Array of up to three saved profile snapshots.  null means the slot is empty.
  * Persisted as 'profileSlots' in chrome.storage.local.
  * @type {(Object|null)[]}
@@ -2128,7 +2164,7 @@ let profileSlots = [null, null, null];
  * chrome.storage.local and editable via the slot name input.
  * @type {string[]}
  */
-let slotNames = ['Resume 1', 'Resume 2', 'Resume 3'];
+let slotNames = ['Master', 'Resume 2', 'Resume 3'];
 
 /**
  * Reads the plain-text header fields from the DOM form back into `profileData`.
@@ -2152,6 +2188,194 @@ function syncCurrentProfileFromForm() {
  *   - The current human-readable name for each slot
  * Also updates the slot name input to show the active slot's name for editing.
  */
+// ── Slot lock and the review gate ────────────────────────────────────────────────────────────────
+// The rules live in `lib/resumeBuild.js`. This section only draws them: it never decides for itself
+// whether a CV may be built — it asks, and shows the answer.
+
+const DEFAULT_SLOT_INDEX = 0;
+
+function builder() {
+  return window.JMResumeBuild || null;
+}
+
+/** Slot meta for the three slots, defaulted from whatever was stored — old storage has none of it. */
+function normaliseSlotMeta(stored) {
+  const B = builder();
+  const list = [];
+  for (let i = 0; i < 3; i += 1) {
+    if (B) list.push(B.metaFor(Array.isArray(stored) ? stored : [], i));
+    else list.push({ name: '', locked: i === 0, job: null, review: { summary: false, skills: false, experience: {} }, generatedAt: '' });
+    if (!list[i].name) list[i].name = slotNames[i] || `Resume ${i + 1}`;
+  }
+  return list;
+}
+
+function saveSlotMeta() {
+  return chrome.storage.local.set({ slotMeta }).catch(() => {});
+}
+
+/** The slots as the builder sees them, with the slot on screen taken from the live form. */
+function slotsForBuild() {
+  const copy = Array.isArray(profileSlots) ? profileSlots.slice() : [null, null, null];
+  copy[activeSlot] = profileData;
+  return copy;
+}
+
+function reviewLabel(id) {
+  if (id === 'summary') return 'Professional summary';
+  if (id === 'skills') return 'Skill tag lines';
+  const match = /^experience:(\d+)$/.exec(String(id));
+  if (!match) return String(id);
+  const index = Number(match[1]);
+  const entry = (profileData.experience || [])[index] || {};
+  const title = String(entry.title || '').trim();
+  return `Experience #${index + 1}${title ? ` — ${title}` : ''}`;
+}
+
+/**
+ * Draw the lock for the active slot.
+ *
+ * A locked resume is read-only on this page: its fields are disabled and so is Save. The lock is not
+ * ceremony — it is that the CV every tailored resume is copied from cannot be changed by accident, by
+ * an AI action, or by a save nobody meant to press.
+ */
+function renderSlotState() {
+  const B = builder();
+  const badge = document.getElementById('slotLockBadge');
+  const why = document.getElementById('slotLockWhy');
+  const toggle = document.getElementById('slotLockToggle');
+  if (!badge || !toggle) return;
+
+  const meta = B ? B.metaFor(slotMeta, activeSlot) : slotMeta[activeSlot];
+  const locked = !!(meta && meta.locked);
+  badge.textContent = locked ? 'Locked' : 'Unlocked';
+  badge.classList.toggle('open', !locked);
+  toggle.textContent = locked ? 'Unlock' : 'Lock';
+  if (why) {
+    if (activeSlot === DEFAULT_SLOT_INDEX) {
+      why.textContent = locked
+        ? 'The master resume: nothing edits it while it is locked, and every tailored resume is copied from it.'
+        : 'Unlocked — hand edits here reach the master resume and every copy made from it afterwards.';
+    } else {
+      const job = meta && meta.job ? `${meta.job.role || ''}${meta.job.company ? ` at ${meta.job.company}` : ''}` : '';
+      why.textContent = job.trim()
+        ? `Tailored for ${job.trim()}.`
+        : 'A tailored slot — it takes a job\u2019s name when a resume is copied into it.';
+    }
+  }
+  applyLockToForm(locked);
+  renderReviewList();
+}
+
+/** Read-only when locked: the fields, Save, and the upload that would replace the resume. */
+function applyLockToForm(locked) {
+  const tab = document.getElementById('tab-profile');
+  if (!tab) return;
+  tab.querySelectorAll('input, textarea, select').forEach(el => {
+    if (el.closest('#slotLockRow')) return;
+    el.disabled = locked;
+  });
+  const saveBtn = document.getElementById('saveProfileBtn');
+  if (saveBtn) {
+    saveBtn.disabled = locked;
+    saveBtn.title = locked ? 'Unlock this resume to edit it' : '';
+  }
+}
+
+/** The review checklist. The default resume has none: it is exempt, and says so by not showing it. */
+function renderReviewList() {
+  const card = document.getElementById('reviewCard');
+  const list = document.getElementById('reviewList');
+  const intro = document.getElementById('reviewIntro');
+  if (!card || !list) return;
+  const B = builder();
+  if (!B || activeSlot === DEFAULT_SLOT_INDEX) {
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = '';
+  if (intro) {
+    intro.textContent = 'Tick each section once you have read it for this job. A tailored CV is built only when every box is ticked.';
+  }
+  const meta = B.metaFor(slotMeta, activeSlot);
+  const entryCount = (profileData.experience || []).length;
+  list.innerHTML = '';
+  B.reviewIds(entryCount).forEach(id => {
+    const row = document.createElement('label');
+    row.className = 'review-item';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = B.isReviewed(meta, id);
+    box.addEventListener('change', () => toggleReviewed(id, box.checked));
+    const text = document.createElement('span');
+    text.textContent = reviewLabel(id);
+    row.append(box, text);
+    list.appendChild(row);
+  });
+  renderReviewGate();
+}
+
+function toggleReviewed(id, value) {
+  const B = builder();
+  if (!B) return;
+  slotMeta[activeSlot] = B.setReviewed(B.metaFor(slotMeta, activeSlot), id, value);
+  void saveSlotMeta();
+  renderReviewGate();
+}
+
+function renderReviewGate() {
+  const gate = document.getElementById('reviewGate');
+  const B = builder();
+  if (!gate || !B) return;
+  const verdict = B.canGenerate({
+    meta: B.metaFor(slotMeta, activeSlot),
+    index: activeSlot,
+    profiles: slotsForBuild(),
+    experienceCount: (profileData.experience || []).length,
+  });
+  gate.classList.toggle('ready', verdict.ok);
+  if (verdict.ok) {
+    gate.textContent = 'Ready to build';
+    gate.title = '';
+    return;
+  }
+  const count = verdict.missing.length;
+  gate.textContent = verdict.why === 'empty-slot'
+    ? 'Empty slot'
+    : `${count} section${count === 1 ? '' : 's'} to review`;
+  gate.title = verdict.missing.map(reviewLabel).join(' \u00b7 ');
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const toggle = document.getElementById('slotLockToggle');
+  if (toggle) {
+    toggle.addEventListener('click', async () => {
+      const B = builder();
+      if (!B) return;
+      const nextLocked = !B.metaFor(slotMeta, activeSlot).locked;
+      slotMeta = B.setLocked(slotMeta, activeSlot, nextLocked);
+      await saveSlotMeta();
+      renderSlotState();
+      showToast(nextLocked ? 'Resume locked — nothing edits it now.' : 'Resume unlocked — you can edit it.', 'good');
+    });
+  }
+  const autoSave = document.getElementById('sAutoSave');
+  if (autoSave) {
+    autoSave.addEventListener('change', async () => {
+      jmAutoSave = !!autoSave.checked;
+      await chrome.storage.local.set({ jmAutoSave });
+      showToast(jmAutoSave ? 'Profile saves automatically.' : 'Auto-save off — press Save when you are done.', 'info');
+    });
+  }
+  const reminder = document.getElementById('saveReminderBtn');
+  if (reminder) {
+    reminder.addEventListener('click', () => {
+      const save = document.getElementById('saveProfileBtn');
+      if (save && !save.disabled) save.click();
+    });
+  }
+});
+
 function updateSlotButtons() {
   document.querySelectorAll('.profile-slot-btn').forEach(btn => {
     const slot = parseInt(btn.dataset.slot);
@@ -2159,23 +2383,37 @@ function updateSlotButtons() {
     btn.classList.toggle('active', slot === activeSlot);
     // Toggle 'has-data' if the slot has a non-null profile snapshot
     btn.classList.toggle('has-data', !!profileSlots[slot]);
-    // Use the custom name or fall back to "Resume N" (1-based for readability)
-    btn.textContent = slotNames[slot] || `Resume ${slot + 1}`;
+    // The master is called Master; the others take their job's name, or "Resume N" when unnamed.
+    btn.textContent = slot === 0 ? 'Master' : (slotNames[slot] || `Resume ${slot + 1}`);
   });
-  // Populate the rename input with the active slot's current name
-  document.getElementById('slotNameInput').value = slotNames[activeSlot] || '';
-  // Target list for "Copy this profile to": every slot except the active one
+  // Populate the rename input with the active slot's current name. The master is not renamed:
+  // its name is what tells the user which slot is the one every resume is copied from.
+  const nameInput = document.getElementById('slotNameInput');
+  const renameBtn = document.getElementById('saveSlotNameBtn');
+  const isMaster = activeSlot === 0;
+  if (nameInput) {
+    nameInput.value = isMaster ? '' : (slotNames[activeSlot] || '');
+    nameInput.placeholder = isMaster ? 'The master profile is always called Master' : 'Name this profile, e.g. Software Engineer…';
+    nameInput.disabled = isMaster || !!(slotMeta[activeSlot] && slotMeta[activeSlot].locked);
+  }
+  if (renameBtn) renameBtn.disabled = isMaster || !!(slotMeta[activeSlot] && slotMeta[activeSlot].locked);
+
+  // Target list for "Copy this resume to": every slot except the active one, and never the master —
+  // the master is the resume every tailored copy is made FROM, so copying into it would overwrite the
+  // candidate's own record with a job-specific edit.
   const target = document.getElementById('copySlotTarget');
   if (target) {
     const previous = target.value;
     target.innerHTML = '';
-    for (let slot = 0; slot < 3; slot += 1) {
+    for (let slot = 1; slot < 3; slot += 1) {
       if (slot === activeSlot) continue;
       const label = slotNames[slot] || `Resume ${slot + 1}`;
       const option = document.createElement('option');
       option.value = String(slot);
       // Say plainly whether the copy will overwrite something
-      option.textContent = `${label}${profileSlots[slot] ? ' (has data — will be replaced)' : ' (empty)'}`;
+      // A dash, not brackets: the label itself ends in "(Company)", so "(empty)" after it read as a
+      // second, contradictory parenthesis.
+      option.textContent = `${label} — ${profileSlots[slot] ? 'has a resume, will be replaced' : 'empty'}`;
       target.appendChild(option);
     }
     if (previous && target.querySelector(`option[value="${previous}"]`)) target.value = previous;
@@ -2189,11 +2427,16 @@ function updateSlotButtons() {
  */
 async function loadProfileSlots() {
   try {
-    const result = await chrome.storage.local.get(['profileSlots', 'activeProfileSlot', 'slotNames']);
+    const result = await chrome.storage.local.get(['profileSlots', 'activeProfileSlot', 'slotNames', 'slotMeta', 'jmAutoSave']);
     profileSlots = result.profileSlots || [null, null, null];
     activeSlot   = result.activeProfileSlot || 0;
-    slotNames    = result.slotNames || ['Resume 1', 'Resume 2', 'Resume 3'];
+    slotNames    = result.slotNames || ['Master', 'Resume 2', 'Resume 3'];
+    slotMeta     = normaliseSlotMeta(result.slotMeta);
+    jmAutoSave   = result.jmAutoSave !== false;
+    const autoSaveBox = document.getElementById('sAutoSave');
+    if (autoSaveBox) autoSaveBox.checked = jmAutoSave;
     updateSlotButtons();
+    renderSlotState();
   } catch (e) { /* ignore */ }
 }
 
@@ -2247,6 +2490,7 @@ document.querySelectorAll('.profile-slot-btn').forEach(btn => {
       profile: profileSlots[activeSlot] || null  // null signals an empty slot to the background
     });
     updateSlotButtons();
+    renderSlotState();
     showToast(`Switched to ${slotNames[activeSlot]}.`, 'good');
   });
 });
@@ -2276,7 +2520,9 @@ document.getElementById('saveSlotNameBtn').addEventListener('click', async () =>
  */
 document.getElementById('copySlotBtn').addEventListener('click', async () => {
   const targetSlot = parseInt(document.getElementById('copySlotTarget').value, 10);
-  if (Number.isNaN(targetSlot) || targetSlot === activeSlot) return;
+  // Slot 0 is the master: a copy target list that offered it once did, and a user could replace the
+  // resume every tailored copy is made from. It is refused here as well as left out of the list.
+  if (Number.isNaN(targetSlot) || targetSlot === activeSlot || targetSlot === 0) return;
 
   // Snapshot first: the form may hold edits that were never saved to the slot.
   syncCurrentProfileFromForm();
