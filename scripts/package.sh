@@ -97,6 +97,11 @@ if [[ -n "$OVERLAY" ]]; then
   fi
 fi
 
+# Every build states what it is: the short name, the tagline, the version and the commit it came from
+# go into lib/build.js, and a branded variant's manifest fields are applied here. A rename is a build
+# input — the overlay's brand.json — never a search-and-replace through the source.
+node scripts/stamp-build.mjs "$STAGE" "${OVERLAY:-}"
+
 # The version must agree in three places: package.json, the staged manifest, and the
 # manifest inside the finished archive (checked below).
 STAGED=$(node -p "require('$STAGE/manifest.json').version")

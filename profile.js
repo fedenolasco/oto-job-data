@@ -2144,6 +2144,8 @@ function migrateQAList(stored, dismissedQuestions) {
  * sequentially (they can start immediately but do not block the UI).
  */
 async function init() {
+  // The page says whose product it is, from the one brand resolver.
+  if (window.JMBrand) document.title = window.JMBrand.name + ' — Profile';
   try {
     // Fan out all four background requests simultaneously for fastest page load
     const [profile, qa, settings, providers] = await Promise.all([

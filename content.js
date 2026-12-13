@@ -2057,8 +2057,8 @@
         <h2>
           <span class="jm-icon">&#9733;</span>
           <div class="jm-title-text">
-            <span class="jm-main-title">JobMatch AI</span>
-            <span class="jm-subtitle">Resume &amp; Job Analyzer</span>
+            <span class="jm-main-title" id="jmBrandName">JobMatch AI</span>
+            <span class="jm-subtitle" id="jmBrandTagline">Resume &amp; Job Analyzer</span>
           </div>
         </h2>
         <div style="display:flex;align-items:center;gap:8px;">
@@ -2269,6 +2269,17 @@
     panel.querySelector('#jmSaveJob').addEventListener('click', saveJob);
 
     panel.querySelector('#jmMarkApplied').addEventListener('click', markApplied);
+    // The build says what it is: a screenshot of this header identifies its own version and commit.
+    const brand = window.JMBrand || { name: 'JobMatch AI', tagline: 'Resume & Job Analyzer', stamp: () => '' };
+    const nameEl = shadowRoot.getElementById('jmBrandName');
+    const taglineEl = shadowRoot.getElementById('jmBrandTagline');
+    if (nameEl) nameEl.textContent = brand.name;
+    if (taglineEl) {
+      const stamp = typeof brand.stamp === 'function' ? brand.stamp() : '';
+      taglineEl.textContent = stamp ? `${brand.tagline} · ${stamp}` : brand.tagline;
+      taglineEl.title = stamp;
+    }
+
     panel.querySelector('#jmCoverLetterBtn').addEventListener('click', generateCoverLetter);
     panel.querySelector('#jmRewriteBulletsBtn').addEventListener('click', rewriteBullets);
     panel.querySelector('#jmTailoredResumeBtn').addEventListener('click', openCvFromPanel);
@@ -2585,9 +2596,9 @@
     btn.className = 'jm-toggle';
     btn.id = 'jobmatch-ai-toggle';
     btn.innerHTML = '&#9733;';
-    btn.title = 'JobMatch AI';
+    btn.title = (window.JMBrand && window.JMBrand.name) || 'JobMatch AI';
     btn.setAttribute('role', 'button');
-    btn.setAttribute('aria-label', 'Open JobMatch AI panel');
+    btn.setAttribute('aria-label', 'Open ' + ((window.JMBrand && window.JMBrand.name) || 'JobMatch AI') + ' panel');
     btn.setAttribute('aria-pressed', 'false');
     btn.setAttribute('tabindex', '0');
     toggleBtnRef = btn;
@@ -2911,7 +2922,7 @@
 
     // Update accessibility attributes on the toggle button
     if (toggleBtnRef) {
-      toggleBtnRef.setAttribute('aria-label', panelOpen ? 'Close JobMatch AI panel' : 'Open JobMatch AI panel');
+      toggleBtnRef.setAttribute('aria-label', (panelOpen ? 'Close ' : 'Open ') + ((window.JMBrand && window.JMBrand.name) || 'JobMatch AI') + ' panel');
       toggleBtnRef.setAttribute('aria-pressed', String(panelOpen));
     }
 

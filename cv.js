@@ -153,6 +153,7 @@
   }
 
   async function main() {
+    if (window.JMBrand) document.title = window.JMBrand.name + ' — CV';
     const slot = slotFromLocation();
     let store;
     try {
