@@ -1464,6 +1464,13 @@ function buildCoverLetterPrompt(resumeData, jobDescription, analysis, jobMeta) {
   const resumeText = typeof resumeData === 'string' ? resumeData : JSON.stringify(resumeData, null, 2);
   // Limit to 6 skills to keep the prompt focused and avoid overwhelming the model.
   const matchingSkills = (analysis?.matchingSkills || []).slice(0, 6).join(', ');
+  // The advert's asks that the resume does not evidence. The letter must bridge them, never claim them.
+  const missingSkills = (analysis?.missingSkills || []).slice(0, 8);
+  // The skill tag lines the user has accepted per role: the honest vocabulary for this CV.
+  const tagLines = (resumeData && Array.isArray(resumeData.experience) ? resumeData.experience : [])
+    .filter(entry => entry && Array.isArray(entry.skills) && entry.skills.length)
+    .map(entry => `${entry.title || 'Role'}${entry.company ? ' at ' + entry.company : ''}: ${entry.skills.join(', ')}`)
+    .join('\n');
   const meta = jobMeta || {};
   // Filter out location values that got misidentified as company names
   const rawCompany = (meta.company || '').trim();
@@ -1497,6 +1504,12 @@ RULES:
 - Do NOT include address headers, date lines, "Dear Hiring Manager", signature, or any [placeholders]
 - Start directly with the first sentence of paragraph one
 
+HONESTY ABOUT GAPS — these rules outrank persuasiveness:
+- NEVER claim, imply or list a skill from THE ADVERT ALSO ASKS FOR as something the candidate has done
+- If a genuine adjacent strength exists, name it as what it is — transferable, with the same underlying problem
+- Otherwise say plainly what the candidate would bring and how they would close the gap; a confident false claim is worse than an honest bridge
+- Do not describe gaps as "weaknesses to overcome", and do not apologise for them paragraph after paragraph
+
 RESUME:
 ${wrapTag('user_profile', resumeText)}
 
@@ -1504,6 +1517,12 @@ JOB DESCRIPTION:
 ${wrapTag('job_description', jobDescription)}
 
 CANDIDATE'S MATCHING SKILLS: ${matchingSkills || 'see resume'}
+
+SKILLS THIS RESUME CLAIMS, ROLE BY ROLE (use this vocabulary; do not expand it):
+${tagLines || 'none listed'}
+
+THE ADVERT ALSO ASKS FOR, AND THIS RESUME DOES NOT SHOW:
+${missingSkills.length ? missingSkills.map(s => '- ' + s).join('\n') : 'none identified'}
 
 Return ONLY the cover letter body text. No JSON, no markdown, no extra commentary.`
     }

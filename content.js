@@ -1979,6 +1979,37 @@
         cursor: pointer;
       }
       .jm-switch-edit:hover { background: var(--jm-hover-bg); color: var(--jm-text); }
+
+      /* The cover letter is a surface the user writes in, not a receipt. It takes the theme's own
+         input colours and grows with the letter. */
+      .jm-cover-source {
+        font-size: 11px;
+        color: var(--jm-text-secondary);
+        margin: 0 0 6px;
+      }
+      textarea.jm-cover-letter {
+        width: 100%;
+        min-height: 260px;
+        resize: vertical;
+        padding: 12px 14px;
+        border: 1px solid var(--jm-border);
+        border-radius: 8px;
+        background: var(--jm-bg);
+        color: var(--jm-text);
+        font: inherit;
+        font-size: 13px;
+        line-height: 1.55;
+        white-space: pre-wrap;
+      }
+      textarea.jm-cover-letter:focus {
+        outline: none;
+        border-color: var(--jm-primary);
+      }
+      .jm-cover-hint {
+        font-size: 11px;
+        color: var(--jm-text-muted);
+        margin: 6px 0 0;
+      }
       .jm-switch-pill:disabled {
         opacity: 0.35;
         cursor: not-allowed;
@@ -2184,7 +2215,11 @@
               </div>
             </div>
           </div>
-          <div class="jm-cover-letter" id="jmCoverLetterText"></div>
+          <p class="jm-cover-source" id="jmCoverLetterSource"></p>
+          <textarea class="jm-cover-letter" id="jmCoverLetterText" spellcheck="true"
+            placeholder="Your cover letter appears here. Edit it as you like — Copy and Download use what is in this box."></textarea>
+          <p class="jm-cover-hint">Edit freely: the .pdf and .docx are built from this text, and gap-aware wording
+            is already applied — no claim is made about a skill your resume does not show.</p>
         </div>
 
         <!-- Bullet rewriter output -->
@@ -2288,7 +2323,7 @@
       try { chrome.storage.local.set({ [VISA_OPEN_KEY]: _visaSectionOpen }); } catch (_) {}
     });
     panel.querySelector('#jmCopyCoverLetter').addEventListener('click', () => {
-      const text = shadowRoot.getElementById('jmCoverLetterText').textContent;
+      const text = (shadowRoot.getElementById('jmCoverLetterText')?.value || '').trim();
       navigator.clipboard.writeText(text).then(() => {
         const btn = shadowRoot.getElementById('jmCopyCoverLetter');
         const orig = btn.textContent;
@@ -4892,7 +4927,7 @@
    * On error, surfaces via setStatus().
    */
   async function downloadCoverLetter(format) {
-    const text = (shadowRoot.getElementById('jmCoverLetterText')?.textContent || '').trim();
+    const text = (shadowRoot.getElementById('jmCoverLetterText')?.value || '').trim();
     if (!text)                  { setStatus('Cover letter is empty', 'error'); return; }
     if (!currentAnalysis)       { setStatus('Generate the cover letter first', 'error'); return; }
 
@@ -4974,6 +5009,9 @@
         jobDescription: jd,
         analysis: {
           matchingSkills: currentAnalysis.matchingSkills,
+          // Without this the letter cannot know what the advert wants and the resume does not show,
+          // and would either ignore the gap or invent around it.
+          missingSkills: currentAnalysis.missingSkills || [],
           matchScore: currentAnalysis.matchScore
         },
         jobMeta: {
@@ -4986,7 +5024,16 @@
       // Support both old string and new object response format
       const text = typeof clResult === 'string' ? clResult : clResult.text;
       const clTruncated = typeof clResult === 'object' && clResult.truncated;
-      shadowRoot.getElementById('jmCoverLetterText').textContent = text;
+      const box = shadowRoot.getElementById('jmCoverLetterText');
+      if (box) box.value = text;
+      const source = shadowRoot.getElementById('jmCoverLetterSource');
+      if (source) {
+        const label = window.JMResumeBuild && _slotMeta && _slotMeta.length
+          ? window.JMResumeBuild.displayName(_slotMeta[_activeSlot], _activeSlot, !!_slots[_activeSlot])
+          : 'your resume';
+        source.textContent = 'Written from ' + label + ' against '
+          + ((freshTitle || 'this advert') + (freshCompany ? ' at ' + freshCompany : '')) + '.';
+      }
       const section = shadowRoot.getElementById('jmCoverLetterSection');
       section.style.display = 'block';
       scrollPanelTo(section);
