@@ -67,3 +67,20 @@ capture extension (`registrableDomain`, `hostAllowed`, `tabCandidates` in `oto-c
 the overlay unchanged — they are already tested.
 
 The standalone capture extension stays installed until this build demonstrably captures and scans, then it is retired.
+
+## Naming a variant without forking it
+
+A variant may ship under its own product name, icon and version line, and none of that is a fork:
+
+- **`manifest.fragment.json`** — permissions, hosts, key. Never the name.
+- **`brand.json`** (overlay root, optional) — `manifest` (name, short_name, description, icons) and
+  `panel` (name, tagline). `scripts/stamp-build.mjs` applies the manifest half to the staged manifest
+  only; the public build passes no overlay and keeps the base name.
+- **`lib/build.js`** — generated at package time, never edited by hand. It carries the short name, the
+  tagline, the manifest version and the commit the build came from, with `-dirty` appended when the
+  tree had uncommitted work. The panel header draws it, so a screenshot states its own build.
+- **`lib/branding.js`** — the single resolver. Code asks `window.JMBrand`, never a literal product
+  name. A rename is a build input; it is not a search-and-replace.
+
+The contract variant ships as **Otomuzo Job** from build 1.1.0: `brand.json` names it and points at
+`icons/otomuzo-{16,48,128}.png`; the public build is unchanged.
