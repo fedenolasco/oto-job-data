@@ -2164,7 +2164,7 @@ let profileSlots = [null, null, null];
  * chrome.storage.local and editable via the slot name input.
  * @type {string[]}
  */
-let slotNames = ['Resume 1', 'Resume 2', 'Resume 3'];
+let slotNames = ['Master', 'Resume 2', 'Resume 3'];
 
 /**
  * Reads the plain-text header fields from the DOM form back into `profileData`.
@@ -2383,19 +2383,29 @@ function updateSlotButtons() {
     btn.classList.toggle('active', slot === activeSlot);
     // Toggle 'has-data' if the slot has a non-null profile snapshot
     btn.classList.toggle('has-data', !!profileSlots[slot]);
-    // Use the custom name or fall back to "Resume N" (1-based for readability)
-    btn.textContent = slotNames[slot] || `Resume ${slot + 1}`;
+    // The master is called Master; the others take their job's name, or "Resume N" when unnamed.
+    btn.textContent = slot === 0 ? 'Master' : (slotNames[slot] || `Resume ${slot + 1}`);
   });
-  // Populate the rename input with the active slot's current name
-  document.getElementById('slotNameInput').value = slotNames[activeSlot] || '';
+  // Populate the rename input with the active slot's current name. The master is not renamed:
+  // its name is what tells the user which slot is the one every resume is copied from.
+  const nameInput = document.getElementById('slotNameInput');
+  const renameBtn = document.getElementById('saveSlotNameBtn');
+  const isMaster = activeSlot === 0;
+  if (nameInput) {
+    nameInput.value = isMaster ? '' : (slotNames[activeSlot] || '');
+    nameInput.placeholder = isMaster ? 'The master profile is always called Master' : 'Name this profile, e.g. Software Engineer…';
+    nameInput.disabled = isMaster || !!(slotMeta[activeSlot] && slotMeta[activeSlot].locked);
+  }
+  if (renameBtn) renameBtn.disabled = isMaster || !!(slotMeta[activeSlot] && slotMeta[activeSlot].locked);
 
-
-  // Target list for "Copy this profile to": every slot except the active one
+  // Target list for "Copy this resume to": every slot except the active one, and never the master —
+  // the master is the resume every tailored copy is made FROM, so copying into it would overwrite the
+  // candidate's own record with a job-specific edit.
   const target = document.getElementById('copySlotTarget');
   if (target) {
     const previous = target.value;
     target.innerHTML = '';
-    for (let slot = 0; slot < 3; slot += 1) {
+    for (let slot = 1; slot < 3; slot += 1) {
       if (slot === activeSlot) continue;
       const label = slotNames[slot] || `Resume ${slot + 1}`;
       const option = document.createElement('option');
@@ -2418,7 +2428,7 @@ async function loadProfileSlots() {
     const result = await chrome.storage.local.get(['profileSlots', 'activeProfileSlot', 'slotNames', 'slotMeta', 'jmAutoSave']);
     profileSlots = result.profileSlots || [null, null, null];
     activeSlot   = result.activeProfileSlot || 0;
-    slotNames    = result.slotNames || ['Resume 1', 'Resume 2', 'Resume 3'];
+    slotNames    = result.slotNames || ['Master', 'Resume 2', 'Resume 3'];
     slotMeta     = normaliseSlotMeta(result.slotMeta);
     jmAutoSave   = result.jmAutoSave !== false;
     const autoSaveBox = document.getElementById('sAutoSave');
@@ -2508,7 +2518,9 @@ document.getElementById('saveSlotNameBtn').addEventListener('click', async () =>
  */
 document.getElementById('copySlotBtn').addEventListener('click', async () => {
   const targetSlot = parseInt(document.getElementById('copySlotTarget').value, 10);
-  if (Number.isNaN(targetSlot) || targetSlot === activeSlot) return;
+  // Slot 0 is the master: a copy target list that offered it once did, and a user could replace the
+  // resume every tailored copy is made from. It is refused here as well as left out of the list.
+  if (Number.isNaN(targetSlot) || targetSlot === activeSlot || targetSlot === 0) return;
 
   // Snapshot first: the form may hold edits that were never saved to the slot.
   syncCurrentProfileFromForm();
