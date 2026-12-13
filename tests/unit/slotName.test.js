@@ -16,14 +16,16 @@ describe('what a slot is called', () => {
     expect(B.displayName(null, 0)).toBe('Master');
   });
 
-  it('uses the stored name for a tailored slot', () => {
-    expect(B.displayName({ name: 'Principal AI Architect (Presidio)' }, 1)).toBe('Principal AI Architect (Presidio)');
+  it('uses the stored name for a tailored slot, behind its slot number', () => {
+    // The number is part of the name now that there are ten slots: two slots can carry the same job
+    // name, and a cleared one must stay findable.
+    expect(B.displayName({ name: 'Principal AI Architect (Presidio)' }, 1)).toBe('SLOT 2 · Principal AI Architect (Presidio)');
   });
 
-  it('falls back to Resume N when nobody has named it, and trims whitespace', () => {
-    expect(B.displayName({ name: '   ' }, 2)).toBe('Resume 3');
-    expect(B.displayName(null, 1)).toBe('Resume 2');
-    expect(B.displayName({ name: '  Head of Data (Orsted)  ' }, 1)).toBe('Head of Data (Orsted)');
+  it('calls an unnamed slot Free — not "Resume N" — and trims whitespace', () => {
+    expect(B.displayName({ name: '   ' }, 2)).toBe('SLOT 3 · Free');
+    expect(B.displayName(null, 1)).toBe('SLOT 2 · Free');
+    expect(B.displayName({ name: '  Head of Data (Orsted)  ' }, 1)).toBe('SLOT 2 · Head of Data (Orsted)');
   });
 
   it('folds a legacy slotNames entry in when the meta has no name', () => {
@@ -42,7 +44,7 @@ describe('what a slot is called', () => {
     const merged = B.mergeLegacyNames([], ['Resume 1', 'Resume 2', 'Resume 3']);
     expect(merged[1].name).toBe('');
     expect(merged[2].name).toBe('');
-    expect(B.displayName(merged[1], 1)).toBe('Resume 2');
+    expect(B.displayName(merged[1], 1)).toBe('SLOT 2 · Free');
   });
 
   it('ignores a legacy name that is only whitespace', () => {

@@ -2215,6 +2215,21 @@ function saveSlotMeta() {
 }
 
 /**
+ * `#slot=3` (or `?slot=3`) in this page's address, or null.
+ *
+ * The panel's RESUME row opens a slot directly; without this the page would open on whichever slot
+ * was active last, and the user would have to find the one they just clicked.
+ */
+function slotFromLocation() {
+  const B = builder();
+  const limit = B ? B.SLOT_COUNT : 3;
+  const match = /(?:#|&|\?)slot=(\d+)/.exec(window.location.hash + window.location.search);
+  if (!match) return null;
+  const index = Number(match[1]);
+  return Number.isInteger(index) && index >= 0 && index < limit ? index : null;
+}
+
+/**
  * The name a hand-made copy would take, taken from the job that was analysed last.
  *
  * A suggestion in the field, selected so it can be typed over — never applied on its own: a copy made
@@ -2283,6 +2298,14 @@ function renderSlotState() {
         ? `Tailored for ${job.trim()}.`
         : 'No job attached yet — name this copy below, or copy it in from a job analysis and it takes that job\u2019s name.';
     }
+  }
+  // The master cannot be cleared — it is the resume every copy is made from.
+  const clearBtn = document.getElementById('clearSlotBtn');
+  if (clearBtn) {
+    clearBtn.disabled = activeSlot === DEFAULT_SLOT_INDEX;
+    clearBtn.title = activeSlot === DEFAULT_SLOT_INDEX
+      ? 'The master resume cannot be cleared'
+      : 'Empty this slot and return it to Free';
   }
   applyLockToForm(locked);
   renderReviewList();
@@ -2398,15 +2421,29 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 function updateSlotButtons() {
-  document.querySelectorAll('.profile-slot-btn').forEach(btn => {
-    const slot = parseInt(btn.dataset.slot);
-    // Toggle 'active' class — only the current activeSlot should be active
-    btn.classList.toggle('active', slot === activeSlot);
-    // Toggle 'has-data' if the slot has a non-null profile snapshot
-    btn.classList.toggle('has-data', !!profileSlots[slot]);
-    // The master is called Master; the others take their job's name, or "Resume N" when unnamed.
-    btn.textContent = builder() ? builder().displayName(slotMeta[slot], slot) : 'Resume ' + (slot + 1);
-  });
+  const B = builder();
+  const count = B ? B.SLOT_COUNT : 3;
+  const host = document.getElementById('profileSlotBtns');
+  if (host) {
+    // Build once; afterwards only the labels and classes change, so a click never lands on a
+    // button that has just been replaced under the pointer.
+    while (host.children.length < count) {
+      const index = host.children.length;
+      const btn = document.createElement('button');
+      btn.className = 'btn btn-sm profile-slot-btn';
+      btn.dataset.slot = String(index);
+      btn.addEventListener('click', () => { void selectSlot(index); });
+      host.appendChild(btn);
+    }
+    Array.from(host.children).forEach((btn, slot) => {
+      btn.classList.toggle('active', slot === activeSlot);
+      btn.classList.toggle('has-data', !!profileSlots[slot]);
+      btn.textContent = B ? B.displayName(slotMeta[slot], slot, !!profileSlots[slot]) : `Resume ${slot + 1}`;
+      btn.title = slot === 0
+        ? 'The master resume — every tailored copy is made from it'
+        : (profileSlots[slot] ? 'Open this resume' : 'Free slot');
+    });
+  }
   // Populate the rename input with the active slot's current name. The master is not renamed:
   // its name is what tells the user which slot is the one every resume is copied from.
   const nameInput = document.getElementById('slotNameInput');
@@ -2431,9 +2468,10 @@ function updateSlotButtons() {
   if (target) {
     const previous = target.value;
     target.innerHTML = '';
-    for (let slot = 1; slot < 3; slot += 1) {
+    const targetCount = B ? B.SLOT_COUNT : 3;
+    for (let slot = 1; slot < targetCount; slot += 1) {
       if (slot === activeSlot) continue;
-      const label = builder() ? builder().displayName(slotMeta[slot], slot) : `Resume ${slot + 1}`;
+      const label = builder() ? builder().displayName(slotMeta[slot], slot, !!profileSlots[slot]) : `Resume ${slot + 1}`;
       const option = document.createElement('option');
       option.value = String(slot);
       // Say plainly whether the copy will overwrite something
@@ -2454,10 +2492,14 @@ function updateSlotButtons() {
 async function loadProfileSlots() {
   try {
     const result = await chrome.storage.local.get(['profileSlots', 'activeProfileSlot', 'slotNames', 'slotMeta', 'jmAutoSave']);
-    profileSlots = result.profileSlots || [null, null, null];
+    const B0 = window.JMResumeBuild;
+    profileSlots = B0 ? B0.padSlots(result.profileSlots || [], B0.SLOT_COUNT) : (result.profileSlots || [null, null, null]);
     activeSlot   = result.activeProfileSlot || 0;
     slotNames    = result.slotNames || ['Master', 'Resume 2', 'Resume 3'];
     slotMeta     = normaliseSlotMeta(result.slotMeta);
+    // The panel opens this page with `#slot=N`; the slot the user asked for wins over the stored one.
+    const requested = slotFromLocation();
+    if (requested !== null) activeSlot = requested;
     jmAutoSave   = result.jmAutoSave !== false;
     const autoSaveBox = document.getElementById('sAutoSave');
     if (autoSaveBox) autoSaveBox.checked = jmAutoSave;
@@ -2474,11 +2516,15 @@ async function loadProfileSlots() {
  *   3. Persist the updated slots + active index to chrome.storage.local so the
  *      background service worker also sees the newly active profile.
  */
-document.querySelectorAll('.profile-slot-btn').forEach(btn => {
-  btn.addEventListener('click', async () => {
-    const newSlot = parseInt(btn.dataset.slot);
-    // No-op if the user clicks the already-active slot
-    if (newSlot === activeSlot) return;
+/**
+ * Show one slot in the form.
+ *
+ * Lives here rather than inside a per-button listener because the buttons are built from the model
+ * now — ten of them, and a slot can be cleared and reused without the page reloading.
+ */
+async function selectSlot(newSlot) {
+  // No-op if the user clicks the already-active slot
+  if (newSlot === activeSlot) return;
 
     // Step 1: Capture any form edits and snapshot the current profile
     syncCurrentProfileFromForm();
@@ -2517,9 +2563,8 @@ document.querySelectorAll('.profile-slot-btn').forEach(btn => {
     });
     updateSlotButtons();
     renderSlotState();
-    showToast(`Switched to ${builder().displayName(slotMeta[activeSlot], activeSlot)}.`, 'good');
-  });
-});
+    showToast(`Switched to ${builder().displayName(slotMeta[activeSlot], activeSlot, !!profileSlots[activeSlot])}.`, 'good');
+}
 
 /**
  * "Save Name" button handler for the slot rename input.
@@ -2534,6 +2579,49 @@ document.getElementById('saveSlotNameBtn').addEventListener('click', async () =>
   await chrome.storage.local.set({ slotMeta, slotNames });
   updateSlotButtons();
   showToast(`Renamed to ${name}.`, 'good');
+});
+
+/**
+ * "Clear this slot" — empty a tailored slot and return it to Free.
+ *
+ * The master is refused: it is the resume every copy is made from, and the lock beside it exists for
+ * the same reason. The slot keeps its number, so `SLOT 4 · Free` still says which slot was cleared.
+ */
+document.getElementById('clearSlotBtn')?.addEventListener('click', async () => {
+  const B = builder();
+  if (!B || activeSlot === 0) return;
+  const label = B.displayName(slotMeta[activeSlot], activeSlot, !!profileSlots[activeSlot]);
+  const confirmed = confirm(
+    `Clear ${label}? The resume in it is deleted from this browser — its summary, experience and any`
+    + ' review ticks go with it. The master is untouched. This cannot be undone.',
+  );
+  if (!confirmed) return;
+
+  const out = B.clearSlot(profileSlots, slotMeta, activeSlot);
+  profileSlots = out.profiles;
+  slotMeta = out.meta;
+  slotNames[activeSlot] = '';
+
+  // The form must stop showing the resume that was just deleted.
+  profileData = {
+    name: '', email: '', phone: '', location: '', linkedin: '', website: '',
+    summary: '', skills: [], experience: [], education: [], certifications: [], projects: [],
+  };
+  populateProfileForm();
+  document.getElementById('uploadZone').innerHTML = `
+    <div class="icon">&#128196;</div>
+    <div class="text">Drag &amp; drop your resume or click to browse</div>
+    <div class="hint">Supports PDF and DOCX</div>`;
+
+  await chrome.storage.local.set({
+    profileSlots,
+    slotMeta,
+    slotNames,
+    profile: null,
+  });
+  updateSlotButtons();
+  renderSlotState();
+  showToast(`${label} cleared — it is Free again.`, 'warn');
 });
 
 /**

@@ -99,7 +99,9 @@
 
   // Resume slot switcher state — mirrors chrome.storage.local slot data
   let _activeSlot = 0;                                  // Currently selected slot index (0-2)
-  let _slotNames  = ['Resume 1', 'Resume 2', 'Resume 3']; // Display names for each slot
+  let _slotNames  = [];            // legacy mirror; the meta carries the name
+  let _slotMeta   = [];            // { name, locked, job, review } per slot
+  let _slots      = [];            // the profiles themselves
   let _slotHasData = [false, false, false];             // Whether each slot has a profile loaded
 
   // ─── Persistent analysis cache (chrome.storage.local) ──────────
@@ -599,6 +601,14 @@
         if (area !== 'local' || !changes.jm_theme) return;
         const next = changes.jm_theme.newValue || DEFAULT_THEME;
         applyTheme(THEME_ORDER.includes(next) ? next : DEFAULT_THEME);
+      });
+      // A slot can be cleared or copied from the Profile page while this panel is open. The row of
+      // resume pills has to follow, or it would offer a resume that no longer exists.
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area !== 'local') return;
+        if (changes.profileSlots || changes.slotMeta || changes.activeProfileSlot || changes.slotNames) {
+          void loadSlotState();
+        }
       });
     } catch (e) { /* no storage events here; the panel still paints from its own read */ }
 
@@ -2673,32 +2683,59 @@
    */
   async function loadSlotState() {
     try {
-      const result = await chrome.storage.local.get(['profileSlots', 'activeProfileSlot', 'slotNames']);
+      const result = await chrome.storage.local.get(['profileSlots', 'activeProfileSlot', 'slotNames', 'slotMeta']);
       _activeSlot  = result.activeProfileSlot ?? 0;
-      _slotNames   = result.slotNames   || ['Resume 1', 'Resume 2', 'Resume 3'];
-      const slots  = result.profileSlots || [null, null, null];
-      _slotHasData = slots.map(s => !!s);
+      _slotNames   = result.slotNames || [];
+      _slotMeta    = Array.isArray(result.slotMeta) ? result.slotMeta : [];
+      _slots       = result.profileSlots || [];
+      _slotHasData = _slots.map(s => !!s);
       renderSlotSwitcher();
     } catch (e) { /* ignore — switcher stays hidden */ }
   }
 
   /**
-   * Renders the three slot pills into #jmSwitchPills.
-   * Disables pills for empty slots. Marks the active slot with .active class.
+   * The RESUME row: the master, every slot holding a resume, and one Free destination.
+   *
+   * A row of ten pills would be a wall; a row of only the occupied ones would hide where a copy goes.
+   * Each pill is a door — clicking it selects the slot *and* opens it in Profile on that slot, because
+   * the user asked not to have to walk through Profile's front door to reach the resume they can see.
    */
   function renderSlotSwitcher() {
     const container = shadowRoot && shadowRoot.getElementById('jmSwitchPills');
     if (!container) return;
+    const B = window.JMResumeBuild;
     container.innerHTML = '';
-    _slotNames.forEach((name, i) => {
+    const rows = B
+      ? B.panelSlots(_slots, _slotMeta)
+      : [{ index: 0, label: 'Master', occupied: true }];
+    rows.forEach(row => {
       const btn = document.createElement('button');
-      btn.className = 'jm-switch-pill' + (i === _activeSlot ? ' active' : '');
-      btn.textContent = name || `Resume ${i + 1}`;
-      btn.title = _slotHasData[i] ? name : `${name} (empty)`;
-      btn.disabled = !_slotHasData[i];
-      btn.addEventListener('click', () => switchSlot(i));
+      btn.className = 'jm-switch-pill' + (row.index === _activeSlot ? ' active' : '');
+      btn.textContent = row.label;
+      btn.title = row.index === 0
+        ? 'The master resume — open it in Profile'
+        : (row.occupied ? 'Open this resume in Profile' : 'Free slot — open Profile to fill it');
+      // Free slots are clickable too: opening one is how it stops being free.
+      btn.addEventListener('click', () => openSlotInProfile(row.index));
       container.appendChild(btn);
     });
+  }
+
+  /**
+   * Select a slot and open it in Profile.
+   *
+   * `#slot=N` is what makes the page land on the resume the user clicked rather than whichever slot
+   * was active last. `window.open` on an extension URL needs no `tabs` permission — which is why this
+   * build can keep its promise never to ask for one.
+   */
+  async function openSlotInProfile(slotIndex) {
+    try {
+      if (slotIndex !== _activeSlot) await switchSlot(slotIndex);
+      const url = chrome.runtime.getURL('profile.html#slot=' + slotIndex);
+      window.open(url, '_blank', 'noopener');
+    } catch (e) {
+      setStatus('Could not open that resume: ' + e.message, 'error');
+    }
   }
 
   /**
@@ -2710,15 +2747,22 @@
   async function switchSlot(slotIndex) {
     if (slotIndex === _activeSlot) return;
     try {
-      const result = await chrome.storage.local.get(['profileSlots', 'slotNames']);
-      const slots  = result.profileSlots || [null, null, null];
-      if (!slots[slotIndex]) return; // slot is empty — should not happen (button is disabled)
+      const result = await chrome.storage.local.get(['profileSlots', 'slotMeta']);
+      const slots  = result.profileSlots || [];
+      if (slotIndex !== 0 && !slots[slotIndex]) {
+        // An empty slot is a place to write, not an error: the profile key becomes null so the
+        // background's GET_PROFILE answers "nothing yet" instead of the previous slot's resume.
+        await chrome.storage.local.set({ activeProfileSlot: slotIndex, profile: null });
+        _activeSlot = slotIndex;
+        renderSlotSwitcher();
+        return;
+      }
 
       // Persist the new active slot and update the top-level `profile` key
       // so background.js always reads the correct resume for AI calls.
       await chrome.storage.local.set({
         activeProfileSlot: slotIndex,
-        profile: slots[slotIndex]
+        profile: slots[slotIndex],
       });
 
       _activeSlot = slotIndex;

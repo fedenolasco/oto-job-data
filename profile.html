@@ -640,6 +640,8 @@
 
     /* Profile slot switcher */
     .slot-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+    /* Ten slots need to wrap and scroll rather than shove the card sideways. */
+    .slot-btns { display: flex; flex-wrap: wrap; gap: 6px; max-width: 100%; }
     .profile-slot-btn { background: var(--jm-border); color: var(--jm-text-secondary); border: 2px solid transparent; }
     .profile-slot-btn:hover { background: var(--jm-hover-bg); }
     .profile-slot-btn.active { background: var(--jm-primary); color: white; border-color: var(--jm-primary-hover); }
@@ -818,13 +820,9 @@
         <div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:12px;">
           <div>
             <h2 style="margin-bottom:3px;">Active Resume Profile</h2>
-            <p style="font-size:12px;color:#64748b;margin:0;">Switch between up to 3 resume versions for different job types.</p>
+            <p style="font-size:12px;color:#64748b;margin:0;">One master resume, and up to nine tailored copies — one per job you are applying to.</p>
           </div>
-          <div class="slot-btns" id="profileSlotBtns">
-            <button class="btn btn-sm profile-slot-btn active" data-slot="0">Resume 1</button>
-            <button class="btn btn-sm profile-slot-btn" data-slot="1">Resume 2</button>
-            <button class="btn btn-sm profile-slot-btn" data-slot="2">Resume 3</button>
-          </div>
+          <div class="slot-btns" id="profileSlotBtns"><!-- ten slot buttons, built from the model so the numbering cannot drift --></div>
         </div>
         <!-- Lock state. The master resume is locked until the user unlocks it: nothing writes to the CV
              every other resume is copied from without someone saying so. -->
@@ -834,9 +832,10 @@
           <button class="btn btn-secondary btn-sm" id="slotLockToggle" type="button">Unlock</button>
         </div>
 
-        <div style="margin-top:12px;display:flex;gap:8px;align-items:center;">
+        <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <input type="text" id="slotNameInput" placeholder="Name this profile, e.g. Software Engineer…" style="margin-bottom:0;flex:1;">
           <button class="btn btn-secondary btn-sm" id="saveSlotNameBtn">Rename</button>
+          <button class="btn btn-sm btn-danger" id="clearSlotBtn" type="button" title="Empty this slot and return it to Free">Clear this slot</button>
         </div>
         <div style="margin-top:8px;display:flex;gap:8px;align-items:center;">
           <label for="copySlotTarget" style="font-size:12px;color:#64748b;white-space:nowrap;">Copy this resume to</label>
