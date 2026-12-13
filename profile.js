@@ -2254,8 +2254,8 @@ function renderSlotState() {
   if (why) {
     if (activeSlot === DEFAULT_SLOT_INDEX) {
       why.textContent = locked
-        ? 'The default resume: nothing edits it while it is locked, and every tailored resume is copied from it.'
-        : 'Unlocked — hand edits here reach the default resume and every copy made from it afterwards.';
+        ? 'The master resume: nothing edits it while it is locked, and every tailored resume is copied from it.'
+        : 'Unlocked — hand edits here reach the master resume and every copy made from it afterwards.';
     } else {
       const job = meta && meta.job ? `${meta.job.role || ''}${meta.job.company ? ` at ${meta.job.company}` : ''}` : '';
       why.textContent = job.trim()
