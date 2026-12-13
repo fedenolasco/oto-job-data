@@ -229,10 +229,11 @@
     }
   }
 
-  /** What a slot is called on screen — the master is always Master. */
+  /** What a slot is called on screen — the master is always Master, and the meta carries the name. */
   function slotLabel(names, meta, index) {
     if (index === 0) return 'Master';
-    const named = (names && names[index]) || (meta && meta[index] && meta[index].name) || '';
+    const fromMeta = meta && meta[index] && meta[index].name;
+    const named = fromMeta || (names && names[index]) || '';
     return String(named).trim() || 'Resume ' + (index + 1);
   }
 

@@ -2205,13 +2205,33 @@ function normaliseSlotMeta(stored) {
   for (let i = 0; i < 3; i += 1) {
     if (B) list.push(B.metaFor(Array.isArray(stored) ? stored : [], i));
     else list.push({ name: '', locked: i === 0, job: null, review: { summary: false, skills: false, experience: {} }, generatedAt: '' });
-    if (!list[i].name) list[i].name = slotNames[i] || `Resume ${i + 1}`;
   }
-  return list;
+  // Names written by an older build live in `slotNames`; fold them in rather than overwrite them.
+  return B ? B.mergeLegacyNames(list, slotNames) : list;
 }
 
 function saveSlotMeta() {
   return chrome.storage.local.set({ slotMeta }).catch(() => {});
+}
+
+/**
+ * The name a hand-made copy would take, taken from the job that was analysed last.
+ *
+ * A suggestion in the field, selected so it can be typed over — never applied on its own: a copy made
+ * by hand may be for a job the extension has never seen.
+ */
+async function suggestSlotName() {
+  const B = builder();
+  if (!B) return '';
+  try {
+    const result = await chrome.storage.local.get('jm_lastAnalysis');
+    const last = result && result.jm_lastAnalysis;
+    if (!last) return '';
+    const label = B.label({ role: last.title, company: last.company });
+    return label === 'untitled' ? '' : label;
+  } catch (e) {
+    return '';
+  }
 }
 
 /** The slots as the builder sees them, with the slot on screen taken from the live form. */
@@ -2258,9 +2278,10 @@ function renderSlotState() {
         : 'Unlocked — hand edits here reach the master resume and every copy made from it afterwards.';
     } else {
       const job = meta && meta.job ? `${meta.job.role || ''}${meta.job.company ? ` at ${meta.job.company}` : ''}` : '';
+      // A slot with no job is not pretending to have one: it says what it is and what would name it.
       why.textContent = job.trim()
         ? `Tailored for ${job.trim()}.`
-        : 'A tailored slot — it takes a job\u2019s name when a resume is copied into it.';
+        : 'No job attached yet — name this copy below, or copy it in from a job analysis and it takes that job\u2019s name.';
     }
   }
   applyLockToForm(locked);
@@ -2384,7 +2405,7 @@ function updateSlotButtons() {
     // Toggle 'has-data' if the slot has a non-null profile snapshot
     btn.classList.toggle('has-data', !!profileSlots[slot]);
     // The master is called Master; the others take their job's name, or "Resume N" when unnamed.
-    btn.textContent = slot === 0 ? 'Master' : (slotNames[slot] || `Resume ${slot + 1}`);
+    btn.textContent = builder() ? builder().displayName(slotMeta[slot], slot) : 'Resume ' + (slot + 1);
   });
   // Populate the rename input with the active slot's current name. The master is not renamed:
   // its name is what tells the user which slot is the one every resume is copied from.
@@ -2392,8 +2413,13 @@ function updateSlotButtons() {
   const renameBtn = document.getElementById('saveSlotNameBtn');
   const isMaster = activeSlot === 0;
   if (nameInput) {
-    nameInput.value = isMaster ? '' : (slotNames[activeSlot] || '');
-    nameInput.placeholder = isMaster ? 'The master profile is always called Master' : 'Name this profile, e.g. Software Engineer…';
+    // The field holds the name that was given, not the fallback it falls back to: pre-filling
+    // "Resume 2" would make the placeholder a real name the first time someone pressed Rename.
+    const named = builder() && slotMeta[activeSlot] ? String(slotMeta[activeSlot].name || '') : '';
+    nameInput.value = isMaster ? '' : named;
+    nameInput.placeholder = isMaster
+      ? 'The master profile is always called Master'
+      : 'e.g. Principal AI Architect (Presidio)';
     nameInput.disabled = isMaster || !!(slotMeta[activeSlot] && slotMeta[activeSlot].locked);
   }
   if (renameBtn) renameBtn.disabled = isMaster || !!(slotMeta[activeSlot] && slotMeta[activeSlot].locked);
@@ -2407,7 +2433,7 @@ function updateSlotButtons() {
     target.innerHTML = '';
     for (let slot = 1; slot < 3; slot += 1) {
       if (slot === activeSlot) continue;
-      const label = slotNames[slot] || `Resume ${slot + 1}`;
+      const label = builder() ? builder().displayName(slotMeta[slot], slot) : `Resume ${slot + 1}`;
       const option = document.createElement('option');
       option.value = String(slot);
       // Say plainly whether the copy will overwrite something
@@ -2491,7 +2517,7 @@ document.querySelectorAll('.profile-slot-btn').forEach(btn => {
     });
     updateSlotButtons();
     renderSlotState();
-    showToast(`Switched to ${slotNames[activeSlot]}.`, 'good');
+    showToast(`Switched to ${builder().displayName(slotMeta[activeSlot], activeSlot)}.`, 'good');
   });
 });
 
@@ -2501,11 +2527,13 @@ document.querySelectorAll('.profile-slot-btn').forEach(btn => {
  */
 document.getElementById('saveSlotNameBtn').addEventListener('click', async () => {
   const name = document.getElementById('slotNameInput').value.trim();
-  if (!name) return;
+  if (!name || activeSlot === 0) return;
+  // The meta is the name; slotNames is a mirror for older builds, never the other way round.
+  slotMeta[activeSlot] = { ...(slotMeta[activeSlot] || {}), name };
   slotNames[activeSlot] = name;
-  await chrome.storage.local.set({ slotNames });
+  await chrome.storage.local.set({ slotMeta, slotNames });
   updateSlotButtons();
-  showToast('Profile renamed.', 'good');
+  showToast(`Renamed to ${name}.`, 'good');
 });
 
 /**
@@ -2528,11 +2556,11 @@ document.getElementById('copySlotBtn').addEventListener('click', async () => {
   syncCurrentProfileFromForm();
   profileSlots[activeSlot] = JSON.parse(JSON.stringify(profileData));
 
-  const targetLabel = slotNames[targetSlot] || `Resume ${targetSlot + 1}`;
+  const targetLabel = builder() ? builder().displayName(slotMeta[targetSlot], targetSlot) : `Resume ${targetSlot + 1}`;
   if (profileSlots[targetSlot]) {
     const confirmed = confirm(
       `${targetLabel} already has a profile. Replace it with a copy of ` +
-        `${slotNames[activeSlot] || `Resume ${activeSlot + 1}`}? This cannot be undone.`,
+        `${builder().displayName(slotMeta[activeSlot], activeSlot)}? This cannot be undone.`,
     );
     if (!confirmed) return;
   }
@@ -2544,6 +2572,20 @@ document.getElementById('copySlotBtn').addEventListener('click', async () => {
   // Switch to the copy so the next edit lands in the slot the user is about to work on.
   const targetButton = document.querySelector(`.profile-slot-btn[data-slot="${targetSlot}"]`);
   if (targetButton) targetButton.click();
+
+  // A copy made by hand has no job attached, so it has no name. Suggest the job that was last
+  // analysed — the usual reason to make a copy — and leave it selected so it can be typed over.
+  if (!slotMeta[targetSlot] || !slotMeta[targetSlot].name) {
+    const suggestion = await suggestSlotName();
+    const input = document.getElementById('slotNameInput');
+    if (suggestion && input) {
+      input.value = suggestion;
+      input.focus();
+      input.select();
+      showToast(`Copied to ${targetLabel}. Suggested name: ${suggestion} — press Rename to keep it.`, 'good');
+      return;
+    }
+  }
   showToast(`Copied to ${targetLabel}. Edit it, then Save Profile.`, 'good');
 });
 
