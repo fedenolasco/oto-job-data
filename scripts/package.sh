@@ -52,6 +52,8 @@ FILES=(
   content.js
   profile.html
   profile.js
+  cv.html
+  cv.js
   aiService.js
   deterministicMatcher.js
   directFill.js

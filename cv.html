@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>CV — JobMatch AI</title>
+  <style>
+    :root {
+      /* The house CV's own tokens. Lime is a fill and a bullet, never text. */
+      --ink: #101418;
+      --slate: #526478;
+      --lime: #bfdb70;
+      --rule: #d9e0e2;
+      --page-w: 210mm;
+      --page-h: 297mm;
+      --pad-x: 16mm;
+      --pad-y: 15mm;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: #eef1f2; }
+    body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink); }
+
+    .toolbar {
+      position: sticky; top: 0; z-index: 10;
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+      padding: 10px 16px; background: #101418; color: #eef1f2;
+      font-size: 13px;
+    }
+    .toolbar strong { color: var(--lime); font-weight: 600; }
+    .toolbar .spacer { flex: 1; }
+    .toolbar button {
+      font: inherit; padding: 7px 14px; border-radius: 6px; cursor: pointer;
+      border: 1px solid var(--lime); background: var(--lime); color: #101418; font-weight: 600;
+    }
+    .toolbar a { color: #eef1f2; }
+
+    .gate {
+      max-width: 620px; margin: 40px auto; padding: 20px 22px; background: #fff;
+      border-left: 4px solid #b3261e; border-radius: 8px; font-size: 14px; line-height: 1.5;
+    }
+    .gate h1 { font-size: 16px; margin: 0 0 6px; }
+    .gate p { margin: 0 0 10px; color: var(--slate); }
+
+    .pages { display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 18px 0 40px; }
+    .page {
+      width: var(--page-w);
+      min-height: var(--page-h);
+      padding: var(--pad-y) var(--pad-x);
+      background: #fff;
+      box-shadow: 0 6px 24px rgba(16, 20, 24, 0.12);
+      font-size: 10pt;
+      line-height: 1.42;
+      position: relative;
+    }
+    /* Two pages is the target; a page break here is the browser's page break when printing. */
+    .page + .page { }
+
+    .cv-head { border-bottom: 2px solid var(--lime); padding-bottom: 8px; margin-bottom: 12px; }
+    .cv-name { font-size: 23pt; line-height: 1.1; letter-spacing: -0.01em; margin: 0; }
+    .cv-title { font-size: 11pt; color: var(--slate); margin: 3px 0 0; }
+    .cv-contact { font-size: 9pt; color: var(--slate); margin: 6px 0 0; }
+    .cv-contact span + span::before { content: " · "; }
+
+    .cv-section { margin-top: 12px; }
+    .cv-label {
+      font-size: 8pt; letter-spacing: 0.14em; text-transform: uppercase;
+      color: var(--slate); font-weight: 700; margin: 0 0 5px;
+      display: flex; align-items: center; gap: 7px;
+    }
+    .cv-label::before { content: ""; width: 7px; height: 7px; background: var(--lime); display: inline-block; }
+
+    .cv-profile { margin: 0; white-space: pre-wrap; }
+
+    .cv-role { margin: 0 0 9px; page-break-inside: avoid; }
+    .cv-role-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+    .cv-role-title { font-weight: 700; font-size: 10.5pt; }
+    .cv-role-dates { font-size: 9pt; color: var(--slate); white-space: nowrap; }
+    .cv-role-company { font-size: 9.5pt; color: var(--slate); font-style: italic; }
+    .cv-role-body { margin: 3px 0 0; white-space: pre-wrap; }
+    .cv-role-skills { margin: 4px 0 0; font-size: 9pt; color: var(--slate); display: flex; flex-wrap: wrap; gap: 4px 10px; }
+    .cv-role-skills span { display: inline-flex; align-items: center; gap: 5px; }
+    .cv-role-skills span::before { content: ""; width: 4px; height: 4px; background: var(--lime); display: inline-block; }
+
+    .cv-early { margin: 0; font-size: 9.5pt; }
+    .cv-early li { margin: 0 0 2px; display: flex; gap: 8px; }
+    .cv-early .dates { color: var(--slate); min-width: 92px; }
+
+    .cv-edu { margin: 0 0 4px; }
+    .cv-edu .school { color: var(--slate); }
+    .cv-list { margin: 0; padding-left: 16px; }
+    .cv-list li { margin: 0 0 2px; }
+
+    .page-footer {
+      position: absolute; bottom: 9mm; right: var(--pad-x);
+      font-size: 8pt; color: var(--slate);
+    }
+
+    @media print {
+      html, body { background: #fff; }
+      .toolbar { display: none; }
+      .pages { padding: 0; gap: 0; }
+      .page { box-shadow: none; margin: 0; width: auto; min-height: 0; }
+      @page { size: A4; margin: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar" id="toolbar" style="display:none">
+    <span id="cvLabel">CV</span>
+    <span class="spacer"></span>
+    <button id="printBtn" type="button">Download PDF (print)</button>
+    <a id="editLink" href="#">Edit this resume</a>
+  </div>
+  <div class="gate" id="gate" style="display:none">
+    <h1 id="gateTitle">This CV is not ready</h1>
+    <p id="gateText"></p>
+    <a id="gateLink" href="#">Open the resume in Profile</a>
+  </div>
+  <main class="pages" id="pages"></main>
+
+  <script src="lib/resumeBuild.js"></script>
+  <script src="lib/cvLayout.js"></script>
+  <script src="cv.js"></script>
+</body>
+</html>

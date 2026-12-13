@@ -607,6 +607,26 @@
       margin-bottom: 16px;
     }
 
+    /* Per-entry CV flags */
+    .entry-flags { display: flex; gap: 16px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+    .entry-flag { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--jm-text-secondary); margin: 0; }
+    .entry-flag input { width: 15px; height: 15px; margin: 0; }
+
+    /* Skill tag lines — the chips under each experience */
+    .skill-line { margin-top: 10px; }
+    .skill-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+    .skill-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 9px; border-radius: 999px; font-size: 12px; cursor: pointer;
+      border: 1px solid var(--jm-border); background: var(--jm-tag-bg); color: var(--jm-tag-text);
+    }
+    .skill-chip .skill-x { opacity: 0.65; font-weight: 700; }
+    .skill-chip:hover .skill-x { opacity: 1; }
+    .skill-chip.suggested { background: transparent; color: var(--jm-text-secondary); border-style: dashed; }
+    .skill-chip.suggested.on { border-style: solid; background: var(--jm-good-bg); color: var(--jm-good-text); }
+    .skill-add { display: flex; gap: 6px; margin-top: 8px; }
+    .skill-add input { margin-bottom: 0; flex: 1; }
+
     /* Lock state and the review gate */
     /* A locked resume must look locked, not merely refuse to save. */
     #tab-profile input:disabled, #tab-profile textarea:disabled, #tab-profile select:disabled {
@@ -859,6 +879,18 @@
           <span class="review-gate" id="reviewGate"></span>
         </div>
         <div class="review-list" id="reviewList"></div>
+      </div>
+
+      <!-- The advert's asks the resume does not evidence. Adding one to an experience is the user's
+           own claim; the analysis never writes it into the CV by itself. -->
+      <div class="card" id="missingCard" style="display:none;margin-bottom:16px;">
+        <h2 style="margin-bottom:3px;">Missing for this job</h2>
+        <p style="font-size:12px;color:var(--jm-text-secondary);margin:0;" id="missingIntro"></p>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 6px;">
+          <label style="margin:0;font-size:12px;white-space:nowrap;">Add to</label>
+          <select id="missingAssignTarget" style="margin:0;max-width:340px;"></select>
+        </div>
+        <div class="skill-chips" id="missingChips"></div>
       </div>
 
       <div class="card">

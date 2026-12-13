@@ -452,6 +452,7 @@ function populateProfileForm() {
   if (typeof renderAdvice === 'function') renderAdvice();
   // The review checklist is derived from the entries on screen, so it is redrawn with them.
   if (typeof renderSlotState === 'function') renderSlotState();
+  if (typeof renderMissingSkills === 'function') renderMissingSkills();
   // The saved text was written into the boxes by code, which fires no `input` — so the summary kept the
   // height it had while empty until something else touched it. Fit every box now that it holds text.
   if (typeof refitTextareas === 'function') refitTextareas();
@@ -739,6 +740,164 @@ function attachRewriteBar(textarea, key, kind, getContext, applyText, getAdvice)
   refresh();
 }
 
+/**
+ * One experience entry's skill tag line: the skills the generated CV will name for that role.
+ *
+ * Two kinds of chip, deliberately different. A solid chip is in the line and clicking it removes the
+ * skill. A dashed chip is what the job analysis proposes for this entry, and only becomes solid when
+ * the user ticks it — so the CV repeats what the person asserted, never what a model inferred.
+ */
+function renderSkillLine(host, exp, index) {
+  const B = builder();
+  host.innerHTML = '';
+  const wrap = document.createElement('div');
+  wrap.className = 'skill-line';
+  const label = document.createElement('label');
+  label.textContent = 'Skill tag line';
+  wrap.appendChild(label);
+
+  const chips = document.createElement('div');
+  chips.className = 'skill-chips';
+  const current = B ? B.skillList(exp.skills) : [];
+
+  current.forEach(skill => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'skill-chip';
+    chip.title = `Remove ${skill} from this tag line`;
+    chip.append(document.createTextNode(skill));
+    const cross = document.createElement('span');
+    cross.className = 'skill-x';
+    cross.textContent = '\u00d7';
+    chip.appendChild(cross);
+    chip.addEventListener('click', () => changeSkill(index, skill, false));
+    chips.appendChild(chip);
+  });
+
+  const suggestions = B && lastAnalysis ? B.suggestionsFor(lastAnalysis, index) : [];
+  suggestions.forEach(skill => {
+    const inLine = current.some(item => item.toLowerCase() === skill.toLowerCase());
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'skill-chip suggested' + (inLine ? ' on' : '');
+    chip.textContent = (inLine ? '\u2713 ' : '+ ') + skill;
+    chip.title = inLine ? 'Remove from the tag line' : 'Add this job\u2019s skill to the tag line';
+    chip.addEventListener('click', () => changeSkill(index, skill, !inLine));
+    chips.appendChild(chip);
+  });
+  wrap.appendChild(chips);
+
+  const addRow = document.createElement('div');
+  addRow.className = 'skill-add';
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.placeholder = 'Add a skill\u2026';
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'btn btn-secondary btn-sm';
+  add.textContent = 'Add';
+  const commit = () => {
+    const value = input.value.trim();
+    if (!value) return;
+    input.value = '';
+    changeSkill(index, value, true);
+  };
+  add.addEventListener('click', commit);
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      commit();
+    }
+  });
+  addRow.append(input, add);
+  wrap.appendChild(addRow);
+  host.appendChild(wrap);
+}
+
+/**
+ * Add or remove one skill on one entry, and remember an objection when it was the job's suggestion.
+ *
+ * Only a skill the analysis proposed can become a "rejected" entry: removing something the user typed
+ * themselves is not an objection to the model — the model never proposed it.
+ */
+function changeSkill(index, skill, on) {
+  const B = builder();
+  if (!B || activeSlot === DEFAULT_SLOT_INDEX) return;
+  const suggestion = lastAnalysis ? B.suggestionsFor(lastAnalysis, index) : [];
+  const wasProposed = suggestion.some(item => item.toLowerCase() === String(skill).toLowerCase());
+
+  profileData = B.withSkill(profileData, index, skill, on);
+
+  if (wasProposed) {
+    const entry = slotMeta[activeSlot] || {};
+    slotMeta[activeSlot] = { ...entry, rejected: B.rejectedAfter(entry.rejected, skill, !on) };
+    void saveSlotMeta();
+  }
+
+  markProfileDirty();
+  renderExperience();
+  renderMissingSkills();
+  renderReviewGate();
+  showToast(on ? `Added ${skill}.` : `Removed ${skill}.`, 'good');
+}
+
+/**
+ * The advert's asks that the resume does not evidence, with a target picker.
+ *
+ * A missing skill enters the CV only by the user's act, and it enters as their own claim — the one
+ * place where the extension is allowed to write down something no analysis proved.
+ */
+function renderMissingSkills() {
+  const card = document.getElementById('missingCard');
+  const chips = document.getElementById('missingChips');
+  const select = document.getElementById('missingAssignTarget');
+  const intro = document.getElementById('missingIntro');
+  if (!card || !chips || !select) return;
+  const B = builder();
+  const missing = (lastAnalysis && Array.isArray(lastAnalysis.missingSkills)) ? lastAnalysis.missingSkills : [];
+  const hasEntries = (profileData.experience || []).length > 0;
+  if (!B || !missing.length || !hasEntries || activeSlot === DEFAULT_SLOT_INDEX) {
+    card.style.display = 'none';
+    return;
+  }
+
+  const inAnyLine = skill => (profileData.experience || []).some(exp =>
+    (Array.isArray(exp.skills) ? exp.skills : []).some(item => String(item).toLowerCase() === String(skill).toLowerCase()));
+  const remaining = missing.filter(skill => !inAnyLine(skill));
+
+  card.style.display = '';
+  if (intro) {
+    intro.textContent = remaining.length
+      ? 'Skills the advert asks for that your resume does not show. Adding one is your own claim about your experience — the analysis does not make it for you.'
+      : 'Every skill this advert named that was missing is now in a tag line.';
+  }
+
+  const previous = select.value;
+  select.innerHTML = '';
+  (profileData.experience || []).forEach((exp, i) => {
+    const option = document.createElement('option');
+    option.value = String(i);
+    option.textContent = `Experience #${i + 1}${exp.title ? ' \u2014 ' + exp.title : ''}`;
+    select.appendChild(option);
+  });
+  if (previous && select.querySelector(`option[value="${previous}"]`)) select.value = previous;
+
+  chips.innerHTML = '';
+  remaining.forEach(skill => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'skill-chip suggested';
+    chip.textContent = '+ ' + skill;
+    chip.title = 'Add this to the selected experience as your own claim';
+    chip.addEventListener('click', () => {
+      const target = Number(select.value);
+      if (!Number.isInteger(target)) return;
+      changeSkill(target, skill, true);
+    });
+    chips.appendChild(chip);
+  });
+}
+
 function renderExperience() {
   const list = document.getElementById('experienceList');
   list.innerHTML = '';
@@ -773,6 +932,43 @@ function createExperienceEntry(exp, idx) {
   `;
   // Stable id so rewrite state survives re-renders and entry reordering
   if (!exp._uid) exp._uid = 'e' + Math.random().toString(36).slice(2, 9);
+  // What the CV does with this entry: shown, hidden, or moved to EARLIER ROLES.
+  const flags = document.createElement('div');
+  flags.className = 'entry-flags';
+  const showLabel = document.createElement('label');
+  showLabel.className = 'entry-flag';
+  const showBox = document.createElement('input');
+  showBox.type = 'checkbox';
+  showBox.checked = exp.visible !== false;
+  showBox.addEventListener('change', () => {
+    profileData.experience[idx].visible = showBox.checked;
+    markProfileDirty();
+    showToast(showBox.checked ? 'This role will appear in the CV.' : 'This role will not appear in the CV.', 'info');
+  });
+  showLabel.append(showBox, document.createTextNode('Show in CV'));
+
+  const earlyLabel = document.createElement('label');
+  earlyLabel.className = 'entry-flag';
+  const earlyBox = document.createElement('input');
+  earlyBox.type = 'checkbox';
+  earlyBox.checked = exp.early === true;
+  earlyBox.addEventListener('change', () => {
+    profileData.experience[idx].early = earlyBox.checked;
+    markProfileDirty();
+    showToast(earlyBox.checked
+      ? 'This role moves to EARLIER ROLES — one line, dates and employer.'
+      : 'This role returns to the main experience list.', 'info');
+  });
+  earlyLabel.append(earlyBox, document.createTextNode('Early role (one line)'));
+
+  flags.append(showLabel, earlyLabel);
+  div.appendChild(flags);
+
+  // The tag line under the description: what the generated CV will say this role used.
+  const skillHost = document.createElement('div');
+  div.appendChild(skillHost);
+  renderSkillLine(skillHost, exp, idx);
+
   attachRewriteBar(
     div.querySelector('textarea[data-field="description"]'),
     `experience:${exp._uid}`,
@@ -2309,6 +2505,7 @@ function renderSlotState() {
   }
   applyLockToForm(locked);
   renderReviewList();
+  if (typeof renderMissingSkills === 'function') renderMissingSkills();
 }
 
 /** Read-only when locked: the fields, Save, and the upload that would replace the resume. */
@@ -3114,6 +3311,9 @@ try {
       lastAnalysis = changes.jm_lastAnalysis.newValue || null;
       adviceFloatingDismissed = false;
       renderAdvice();
+      // A new analysis re-proposes skills per entry, and re-states the gaps.
+      if (typeof renderExperience === 'function') renderExperience();
+      if (typeof renderMissingSkills === 'function') renderMissingSkills();
     }
     if (changes.aiSettings) {
       const wanted = changes.aiSettings.newValue ? changes.aiSettings.newValue.showRewriteRecommendations : undefined;

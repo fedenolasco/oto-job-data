@@ -61,7 +61,10 @@ import {
   buildSingleBulletRewritePrompt, // Builds the prompt to regenerate a single bullet
   buildCustomBulletPrompt,
   buildRewriteTextPrompt, // Rewrites one profile text field from the user's own instruction // Builds the prompt to create a new bullet from a description
-  normaliseRewriteRecommendations, // Section-targeted advice, cleaned so the profile page can trust it
+  buildFactExtractionPrompt,   // Reads a job advert and reports only the facts it states
+  normaliseExtractedFacts,     // Drops everything the model made up or answered as "unknown"
+  normaliseRewriteRecommendations,
+  normaliseExperienceSkills, // Section-targeted advice, cleaned so the profile page can trust it
   buildTestPrompt,          // Builds a minimal "ping" prompt used to validate AI connectivity
   DEFAULT_MODEL,        // Fallback model identifier when the user has not configured one
   DEFAULT_TEMPERATURE,  // Fallback temperature value (typically 0 or 0.7)
@@ -261,7 +264,7 @@ async function handleParseResume(rawText) {
  * @throws {Error} If no API key is configured or no profile has been uploaded.
  * @returns {Promise<Object>} Analysis object including score, gaps, highlights, etc.
  */
-async function handleAnalyzeJob(jobDescription, jobTitle, company) {
+async function handleAnalyzeJob(jobDescription, jobTitle, company, rejectedSkills) {
   const settings = await getSettings();
   if (!settings.apiKey) throw new Error('No API key configured. Go to Profile → AI Settings.');
 
@@ -276,7 +279,7 @@ async function handleAnalyzeJob(jobDescription, jobTitle, company) {
     ? jobDescription.substring(0, maxLen) + '\n...[truncated]'
     : jobDescription;
 
-  const messages = buildJobAnalysisPrompt(profile, truncatedJD, jobTitle, company);
+  const messages = buildJobAnalysisPrompt(profile, truncatedJD, jobTitle, company, { rejectedSkills });
   const result = await callAI(settings.provider, settings.apiKey, messages, {
     model: settings.model,
     temperature: 0 // Analysis should be fully deterministic — no creative variation
@@ -285,6 +288,8 @@ async function handleAnalyzeJob(jobDescription, jobTitle, company) {
   // Section-targeted advice, cleaned here rather than in the page: the profile page shows it beside the
   // boxes it is about, and an entry with no advice would be an empty strip with a button that does nothing.
   parsed.rewriteRecommendations = normaliseRewriteRecommendations(parsed.rewriteRecommendations);
+  // Per-entry tag lines, clamped to the entries this resume actually has.
+  parsed.experienceSkills = normaliseExperienceSkills(parsed.experienceSkills, Array.isArray(profile.experience) ? profile.experience.length : 0);
   // Annotate the result so the UI can inform the user that analysis was partial
   if (jobDescription.length > maxLen) parsed.jdTruncated = true;
   if (jobDescription.length > maxLen) parsed.truncated = true;
@@ -1108,7 +1113,7 @@ const handlers = {
 
   'PARSE_RESUME': (msg) => handleParseResume(msg.rawText),
 
-  'ANALYZE_JOB': (msg) => handleAnalyzeJob(msg.jobDescription, msg.jobTitle, msg.company),
+  'ANALYZE_JOB': (msg) => handleAnalyzeJob(msg.jobDescription, msg.jobTitle, msg.company, msg.rejectedSkills),
 
   'GENERATE_AUTOFILL': (msg) => handleGenerateAutofill(msg.formFields),
 
@@ -1141,6 +1146,19 @@ const handlers = {
    * frame to a chrome-extension: URL is refused by the browser with ERR_BLOCKED_BY_CLIENT — which is
    * exactly what the user saw. A tab opened from the extension's own context has no such parent.
    */
+  /**
+   * Open the generated CV for a slot.
+   *
+   * The page itself decides whether the CV may be built and says why when it may not, so this is a
+   * door, not a gate — a gate in the worker would have to duplicate the review rules.
+   */
+  'OPEN_CV': async (msg) => {
+    const count = 10;
+    const slot = Number.isInteger(msg.slot) && msg.slot >= 0 && msg.slot < count ? msg.slot : 0;
+    await chrome.tabs.create({ url: chrome.runtime.getURL('cv.html#slot=' + slot), active: true });
+    return { opened: slot };
+  },
+
   'OPEN_PROFILE': async (msg) => {
     const count = 10;
     const slot = Number.isInteger(msg.slot) && msg.slot >= 0 && msg.slot < count ? msg.slot : 0;
@@ -1183,6 +1201,30 @@ const handlers = {
     });
     return result.trim();
   },
+
+  /**
+   * INTEGRATION_AI_FACTS — read the advert the user is looking at and report the facts it states.
+   *
+   * The caller is a build-time overlay (docs/build-variants.md); the public build carries the
+   * handler and nothing calls it. Temperature 0 and a strict prompt, because this is extraction,
+   * not writing: anything the advert does not say must come back empty, and
+   * `normaliseExtractedFacts` throws away the model's ways of saying "I do not know" so a
+   * correction is never saved on the strength of a guess.
+   */
+  'INTEGRATION_AI_FACTS': async (msg) => {
+    const settings = await getSettings();
+    if (!settings.apiKey) throw new Error('No API key in this build — open Settings and add one. Each build keeps its own settings, so a key entered in the other build does not carry over.');
+    const text = String(msg.text || '');
+    if (!text.trim()) throw new Error('this page has no readable text to analyse.');
+    const messages = buildFactExtractionPrompt({ title: msg.title, url: msg.url, text });
+    const reply = await callAI(settings.provider, settings.apiKey, messages, {
+      model: settings.model,
+      temperature: 0,
+      maxTokens: 700
+    });
+    return normaliseExtractedFacts(parseJSONResponse(reply));
+  },
+
 
   'REWRITE_SINGLE_BULLET': async (msg) => {
     const settings = await getSettings();

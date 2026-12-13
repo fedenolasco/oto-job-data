@@ -203,6 +203,9 @@
           rewriteRecommendations: Array.isArray(response && response.rewriteRecommendations)
             ? response.rewriteRecommendations
             : [],
+          matchingSkills: Array.isArray(response && response.matchingSkills) ? response.matchingSkills : [],
+          missingSkills: Array.isArray(response && response.missingSkills) ? response.missingSkills : [],
+          experienceSkills: Array.isArray(response && response.experienceSkills) ? response.experienceSkills : [],
         },
       });
     } catch (e) { /* storage can be unavailable mid-navigation; the panel still shows the analysis */ }
@@ -1121,12 +1124,6 @@
       .jm-preview-actions { display: flex; gap: 8px; margin-top: 10px; }
 
       /* Tailored Resume Section */
-      #jmTailoredResumeSection {
-        background: none;
-        border: none;
-        padding: 0;
-        overflow: visible;
-      }
       .jm-resume-status-card {
         background: var(--jm-card-bg);
         border: 1px solid var(--jm-border);
@@ -2114,7 +2111,7 @@
           <button class="jm-btn jm-btn-applied" id="jmMarkApplied" style="display:none">Mark as Applied</button>
           <button class="jm-btn jm-btn-outline" id="jmCoverLetterBtn" style="display:none">&#9993; Cover Letter</button>
           <button class="jm-btn jm-btn-outline" id="jmRewriteBulletsBtn" style="display:none">&#9997; Improve Resume Bullets</button>
-          <button class="jm-btn jm-btn-outline" id="jmTailoredResumeBtn" style="display:none">&#128196; Generate Tailored Resume</button>
+          <button class="jm-btn jm-btn-outline" id="jmTailoredResumeBtn" style="display:none">&#128196; Generate CV (PDF)</button>
         </div>
 
         <!-- What the analysis left for the profile page. Without it, advice that did not arrive looks
@@ -2239,15 +2236,10 @@
               </div>
             </div>
           </div>
-          <button class="jm-btn jm-btn-outline" id="jmTailoredResumeBtnBottom" style="display:none;margin-top:10px;width:100%;">&#128196; Generate Tailored Resume</button>
+          <button class="jm-btn jm-btn-outline" id="jmTailoredResumeBtnBottom" style="display:none;margin-top:10px;width:100%;">&#128196; Generate CV (PDF)</button>
         </div>
 
         <!-- Tailored resume output -->
-        <div class="jm-section" id="jmTailoredResumeSection" style="display:none">
-          <h3>Tailored Resume</h3>
-          <div id="jmTailoredResumeStatus" class="jm-resume-status-card"></div>
-        </div>
-
         <!-- Job notes (always visible) -->
         <div class="jm-notes-section">
           <h3>Notes</h3>
@@ -2279,8 +2271,8 @@
     panel.querySelector('#jmMarkApplied').addEventListener('click', markApplied);
     panel.querySelector('#jmCoverLetterBtn').addEventListener('click', generateCoverLetter);
     panel.querySelector('#jmRewriteBulletsBtn').addEventListener('click', rewriteBullets);
-    panel.querySelector('#jmTailoredResumeBtn').addEventListener('click', generateTailoredResume);
-    panel.querySelector('#jmTailoredResumeBtnBottom').addEventListener('click', generateTailoredResume);
+    panel.querySelector('#jmTailoredResumeBtn').addEventListener('click', openCvFromPanel);
+    panel.querySelector('#jmTailoredResumeBtnBottom').addEventListener('click', openCvFromPanel);
 
     // Add custom bullet UI
     panel.querySelector('#jmAddBulletTrigger').addEventListener('click', () => {
@@ -3660,7 +3652,12 @@
         type: 'ANALYZE_JOB',
         jobDescription: jd,
         jobTitle: title,
-        company: company
+        company: company,
+        // What the user has removed from this slot's skill lines. Re-analysis is asked not to
+        // propose them again — an assistant that keeps suggesting what you deleted is not listening.
+        rejectedSkills: (_slotMeta[_activeSlot] && Array.isArray(_slotMeta[_activeSlot].rejected))
+          ? _slotMeta[_activeSlot].rejected
+          : [],
       });
 
       // Bail before mutating any UI/storage if the user navigated mid-flight.
@@ -3695,7 +3692,6 @@
       // Reset any previous AI output sections
       shadowRoot.getElementById('jmCoverLetterSection').style.display = 'none';
       shadowRoot.getElementById('jmBulletSection').style.display = 'none';
-      shadowRoot.getElementById('jmTailoredResumeSection').style.display = 'none';
     } catch (err) {
       setStatus('Error: ' + err.message, 'error');
     } finally {
@@ -4926,6 +4922,22 @@
    * Returns silently on success (browser download chrome appears).
    * On error, surfaces via setStatus().
    */
+  /**
+   * Open the generated CV for the resume selected on this page.
+   *
+   * The CV is a rendering of the reviewed slot in the house style, built by `cv.html` from storage —
+   * so this only decides *which slot*, and opens the door. The review gate lives in the page, next to
+   * the same `canGenerate` the profile page uses.
+   */
+  async function openCvFromPanel() {
+    try {
+      const response = await sendMessage({ type: 'OPEN_CV', slot: _activeSlot });
+      if (response && response.success === false) throw new Error(response.error || 'the extension refused');
+    } catch (e) {
+      setStatus('Could not open the CV: ' + e.message, 'error');
+    }
+  }
+
   async function downloadCoverLetter(format) {
     const text = (shadowRoot.getElementById('jmCoverLetterText')?.value || '').trim();
     if (!text)                  { setStatus('Cover letter is empty', 'error'); return; }
@@ -5189,131 +5201,6 @@
    * Downloads the modified DOCX file.
    * @async
    */
-  async function generateTailoredResume() {
-    const btn = shadowRoot.getElementById('jmTailoredResumeBtn');
-    const section = shadowRoot.getElementById('jmTailoredResumeSection');
-    const status = shadowRoot.getElementById('jmTailoredResumeStatus');
-    btn.disabled = true;
-    btn.innerHTML = '<span class="jm-spinner"></span> Generating...';
-    section.style.display = 'block';
-    status.className = 'jm-resume-status-card';
-    status.innerHTML = '';
-
-    try {
-      if (!currentAnalysis) throw new Error('Analyze the job first.');
-
-      // Collect only CHECKED bullets from the UI (both rewritten and custom)
-      const bulletItems = shadowRoot.querySelectorAll('.jm-bullet-item');
-      const rewrittenBullets = [];
-      const customBullets = [];
-      bulletItems.forEach(item => {
-        // Skip excluded bullets (unchecked checkbox adds jm-excluded class)
-        if (item.classList.contains('jm-excluded')) return;
-        const checkbox = item.querySelector('.jm-bullet-toggle');
-        if (checkbox && !checkbox.checked) return;
-        const improved = item.querySelector('.jm-bullet-after')?.textContent || '';
-        if (!improved) return;
-
-        if (item.classList.contains('jm-custom-bullet')) {
-          // Custom bullet — needs to be inserted, not replaced
-          customBullets.push({
-            text: improved,
-            targetSection: item.dataset.targetSection || '',
-            targetIdx: parseInt(item.dataset.targetIdx || '0', 10),
-          });
-        } else {
-          // Rewritten bullet — replaces existing text
-          const original = item.querySelector('.jm-bullet-before')?.textContent || '';
-          if (original && original !== improved) {
-            rewrittenBullets.push({ original, improved });
-          }
-        }
-      });
-
-      if (rewrittenBullets.length === 0 && customBullets.length === 0) {
-        throw new Error('No bullets selected. Click "Improve Resume Bullets" first and check the ones you want to include.');
-      }
-
-      status.className = 'jm-resume-status-card';
-      status.innerHTML = '<span style="color:var(--jm-text-secondary);font-size:12px;">Editing your resume...</span>';
-
-      // Send to background for DOCX editing
-      const result = await sendMessage({
-        type: 'GENERATE_TAILORED_RESUME',
-        rewrittenBullets,
-        customBullets,
-        missingSkills: currentAnalysis.missingSkills || []
-      });
-
-      // Build filename: {originalName}_{company or autoId}.docx
-      const company = (currentAnalysis.company || '').replace(/[^a-zA-Z0-9 ]/g, '').trim().replace(/\s+/g, '_');
-      const baseName = (result.originalFileName || 'resume').replace(/\.docx$/i, '');
-      let downloadName;
-      if (company) {
-        downloadName = `${baseName}_${company}.docx`;
-      } else {
-        const counter = await sendMessage({ type: 'INCREMENT_RESUME_COUNTER' });
-        downloadName = `${baseName}_${counter}.docx`;
-      }
-
-      // Convert base64 to blob and trigger download
-      const binaryString = atob(result.base64);
-      const bytes = new Uint8Array(binaryString.length);
-      for (let i = 0; i < binaryString.length; i++) {
-        bytes[i] = binaryString.charCodeAt(i);
-      }
-      const blob = new Blob([bytes.buffer], {
-        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = downloadName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-
-      const totalSelected = rewrittenBullets.length + customBullets.length;
-      const totalAll = shadowRoot.querySelectorAll('.jm-bullet-item').length;
-      const skipped = totalAll > totalSelected ? totalAll - totalSelected : 0;
-
-      status.className = 'jm-resume-status-card success';
-      status.style.color = '';
-
-      let html = `
-        <div class="jm-resume-stat-row">
-          <span style="font-size:16px;">&#10003;</span>
-          <span><strong>Resume downloaded</strong> as <strong>${escapeHTML(downloadName)}</strong></span>
-        </div>
-        <div class="jm-resume-stat-row" style="color:var(--jm-text-secondary);font-size:12px;">
-          <span>Replaced <strong>${result.replacedCount}</strong> of <strong>${result.totalBullets}</strong> bullets</span>
-          ${result.insertedCount > 0 ? `<span>&middot; Inserted <strong>${result.insertedCount}</strong> new</span>` : ''}
-          ${skipped > 0 ? `<span>&middot; <strong>${skipped}</strong> excluded</span>` : ''}
-        </div>`;
-
-      if (result.replacedCount < result.totalBullets) {
-        html += `<div style="font-size:11px;color:var(--jm-text-secondary);margin-top:4px;">${result.totalBullets - result.replacedCount} bullet(s) could not be matched — the text may be split differently in the DOCX.</div>`;
-      }
-
-      html += `<div class="jm-resume-warn">&#9888; Review the downloaded resume for accuracy before submitting.</div>`;
-      status.innerHTML = html;
-    } catch (err) {
-      status.className = 'jm-resume-status-card error';
-      status.style.color = '';
-      if (err.message === 'DOCX_REQUIRED' || err.message.includes('DOCX_REQUIRED')) {
-        status.innerHTML = `<div class="jm-resume-stat-row"><span style="font-size:16px;">&#9888;</span><span>DOCX required — please upload your resume as <strong>.docx</strong> in <strong>Profile</strong>.</span></div>`;
-      } else {
-        status.innerHTML = `<div class="jm-resume-stat-row"><span style="font-size:16px;">&#9888;</span><span style="color:#dc2626;">${escapeHTML(err.message)}</span></div>`;
-      }
-    } finally {
-      scrollPanelTo(section);
-      btn.disabled = false;
-      btn.innerHTML = '&#128196; Generate Tailored Resume';
-    }
-  }
-
-  // ─── Custom bullet generator ─────────────────────────────────
 
   /**
    * Populates the "Add under" dropdown with jobs and projects from the user's profile.
