@@ -193,6 +193,9 @@
           url: (meta && meta.url) || '',
           title: (meta && meta.title) || '',
           company: (meta && meta.company) || '',
+          // The advert's own date, when the page carries one. Empty is a fact here, not a gap to fill
+          // with the analysis time: the stamp labels them differently.
+          postedAt: (meta && meta.postedAt) || '',
           matchScore: response && typeof response.matchScore === 'number' ? response.matchScore : null,
           rewriteRecommendations: Array.isArray(response && response.rewriteRecommendations)
             ? response.rewriteRecommendations
@@ -3138,13 +3141,83 @@
    * Extracts company name using multiple strategies in priority order.
    * @returns {string} The company name, or ''.
    */
+  /**
+   * The page's schema.org JobPosting node, if it has one.
+   *
+   * Job boards put the advert's own facts — employer, when it was posted — in JSON-LD, and the shapes
+   * vary: a bare object, an array, or an object with `@graph`. Handling all three here means the
+   * employer and the posted date come from one place, and a site that wraps its data differently stops
+   * silently losing both.
+   */
+  function findJobPosting() {
+    const walk = (node, depth) => {
+      if (!node || depth > 4) return null;
+      if (Array.isArray(node)) {
+        for (const item of node) {
+          const found = walk(item, depth + 1);
+          if (found) return found;
+        }
+        return null;
+      }
+      if (typeof node !== 'object') return null;
+      const type = node['@type'];
+      const isJob = type === 'JobPosting' || (Array.isArray(type) && type.includes('JobPosting'));
+      if (isJob) return node;
+      if (node['@graph']) return walk(node['@graph'], depth + 1);
+      return null;
+    };
+    try {
+      const scripts = document.querySelectorAll('script[type="application/ld+json"]');
+      for (const script of scripts) {
+        try {
+          const found = walk(JSON.parse(script.textContent), 0);
+          if (found) return found;
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /**
+   * When the advert says it was posted.
+   *
+   * JSON-LD first, then `<time datetime>`, then a published-time meta tag. A relative phrase ("3 days
+   * ago") is not parsed: it needs the page's own clock, and a wrong date is worse than no date — the
+   * rewrite-advice stamp labels an absent date by saying only when the analysis was made.
+   */
+  function extractPostedDate() {
+    const posting = findJobPosting();
+    if (posting && posting.datePosted) return String(posting.datePosted);
+    try {
+      const time = document.querySelector('time[datetime]');
+      if (time && time.getAttribute('datetime')) return time.getAttribute('datetime');
+    } catch (_) {}
+    try {
+      const meta = document.querySelector(
+        'meta[property="article:published_time"], meta[property="og:published_time"], meta[name="date"], meta[itemprop="datePosted"]',
+      );
+      if (meta && meta.content) return meta.content;
+    } catch (_) {}
+    return '';
+  }
+
   function extractCompany() {
     const locationWords = /multiple locations|remote|hybrid|on-?site|united states|worldwide/i;
     const stateAbbr = /^[A-Z]{2},?\s/;
 
+    // A section heading on a job page is not an employer. The panel once showed "Opportunities" as the
+    // company because a heading read "Principal AI Architect — Opportunities"; the stamp now says a
+    // role and an employer, so an employer-shaped section word has to be refused rather than printed.
+    const sectionWords = /^(opportunit(y|ies)|overview|description|job description|details|job details|summary|responsibilit(y|ies)|requirements|qualifications|benefits|about( us)?|apply|careers|jobs|hiring|company|role)$/i;
+    // A job board's name is not the employer either — and it reaches us through og:site_name as
+    // readily as through the hostname, so the refusal has to sit here rather than in one strategy.
+    const boardNames = /^(linkedin|indeed|glassdoor|ziprecruiter|monster|simplyhired|wellfound|angellist|dice|builtin|himalayas|remote ?ok|we work remotely|weworkremotely|remotive|otta|hiring ?cafe|job ?board|greenhouse|lever|workday|smart ?recruiters|ashby|workable|team ?tailor)$/i;
+
     function isValidCompany(text) {
       if (!text || text.length < 2 || text.length > 100) return false;
       if (locationWords.test(text) || stateAbbr.test(text)) return false;
+      if (sectionWords.test(text.trim())) return false;
+      if (boardNames.test(text.trim())) return false;
       return true;
     }
 
@@ -3182,14 +3255,10 @@
 
     // ── Strategy 2: JSON-LD structured data (schema.org) ──
     try {
-      const scripts = document.querySelectorAll('script[type="application/ld+json"]');
-      for (const script of scripts) {
-        const data = JSON.parse(script.textContent);
-        const org = data?.hiringOrganization?.name
-          || data?.employerOverview?.name
-          || (Array.isArray(data) && data.find(d => d['@type'] === 'JobPosting')?.hiringOrganization?.name);
-        if (org && isValidCompany(org)) return org;
-      }
+      const posting = findJobPosting();
+      const orgNode = posting && posting.hiringOrganization;
+      const org = Array.isArray(orgNode) ? orgNode[0] && orgNode[0].name : orgNode && orgNode.name;
+      if (org && isValidCompany(org)) return String(org).trim();
     } catch (_) {}
 
     // ── Strategy 3: <meta> tags ──
@@ -3238,6 +3307,7 @@
         // common job aggregators
         'linkedin', 'indeed', 'glassdoor', 'ziprecruiter', 'monster',
         'simplyhired', 'angel', 'wellfound', 'dice', 'builtin',
+        'himalayas', 'remoteok', 'weworkremotely', 'remotive', 'otta', 'hiringcafe',
       ]);
       for (const part of parts) {
         if (!skip.has(part) && part.length > 2) {
@@ -3397,7 +3467,7 @@
     if (isStale()) return; // user navigated while cache lookup was in flight
     if (!forceRefresh && cached) {
       currentAnalysis = cached.analysis;
-      publishLastAnalysis(cached.response, { title: cached.title, company: cached.company, url: pageUrl });
+      publishLastAnalysis(cached.response, { title: cached.title, company: cached.company, url: pageUrl, postedAt: cached.postedAt });
       showJobMeta(cached.title, cached.company, cached.location, cached.salary, cached.jobId);
       renderAnalysis(cached.response);
       showAdviceNote(cached.response);
@@ -3424,6 +3494,7 @@
       const location = extractLocation();
       const salary = extractSalary();
       const jobId = extractJobId();
+      const postedAt = extractPostedDate();
 
       if (jd.length < 50) {
         setStatus('Could not find a job description on this page.', 'error');
@@ -3454,10 +3525,10 @@
       // Without this, the previous job's analysis renders on the new page.
       if (isStale()) return;
 
-      currentAnalysis = { ...response, title, company, location, salary, jobId, url: pageUrl };
-      await setCachedAnalysis(pageUrl, { response, analysis: currentAnalysis, title, company, location, salary, jobId });
+      currentAnalysis = { ...response, title, company, location, salary, jobId, postedAt, url: pageUrl };
+      await setCachedAnalysis(pageUrl, { response, analysis: currentAnalysis, title, company, location, salary, jobId, postedAt });
       if (isStale()) return;
-      await publishLastAnalysis(response, { title, company, url: pageUrl });
+      await publishLastAnalysis(response, { title, company, url: pageUrl, postedAt });
       analysisSucceeded = true;
       renderAnalysis(response);
       showAdviceNote(response);

@@ -2963,16 +2963,26 @@ function renderAdviceFloat() {
   heading.textContent = items.length ? 'Rewrite advice available' : 'No rewrite advice this time';
   const meta = document.createElement('p');
   meta.className = 'rw-advice-meta';
-  const title = (lastAnalysis && lastAnalysis.title) || 'the last job you analysed';
-  const company = (lastAnalysis && lastAnalysis.company) || '';
-  meta.textContent = company ? `${title} — ${company}` : title;
+  // The advert, identified: role and employer, and the two dates kept apart. Advice shown beside a CV
+  // belongs to one posting, and a title alone does not say which.
+  const stamp = window.JMJobStamp
+    ? window.JMJobStamp.jobStamp(lastAnalysis)
+    : { primary: (lastAnalysis && lastAnalysis.title) || 'the last job you analysed', secondary: '' };
+  meta.textContent = stamp.primary;
   const explainer = document.createElement('p');
   explainer.textContent = items.length
     ? 'The suggestions are for the resume you are editing now, and are never saved into it. ' +
       'They come from that analysis, not from your CV. Hide them in Settings \u2192 AI Configuration.'
     : 'That analysis came back without advice for your CV. Press Re-Analyze on the advert to ask again — ' +
       'a result cached before this build carries none. Hide this note in Settings \u2192 AI Configuration.';
-  box.append(close, heading, meta, explainer);
+  box.append(close, heading, meta);
+  if (stamp.secondary) {
+    const when = document.createElement('p');
+    when.className = 'rw-advice-when';
+    when.textContent = stamp.secondary;
+    box.appendChild(when);
+  }
+  box.appendChild(explainer);
   // Advice aimed at the CV as a whole has no single box to sit above, so it is listed here rather
   // than dropped: a recommendation that names no section is still a recommendation.
   const everywhere = items.filter(item => item.target === 'cv');
