@@ -2101,26 +2101,6 @@
           </div>
         </div>
 
-        <!-- Visa & H1B info collapsed into one section so users who
-             don't need this info aren't visually distracted by it. The
-             whole <details> is hidden when neither sub-chip has data;
-             open/closed state persists per-user under jm_visaOpen. -->
-        <details class="jm-visa-section" id="jmVisaSection" style="display:none">
-          <summary class="jm-visa-summary">
-            <span class="jm-visa-summary-text">Visa Sponsorship</span>
-            <span class="jm-visa-summary-hint" id="jmVisaSummaryHint"></span>
-          </summary>
-          <!-- Visa-phrase signal chip (filled by scanVisaSignal). Hidden
-               by default; revealed when the JD contains explicit
-               sponsorship language. -->
-          <div class="jm-visa-chip" id="jmVisaChip" style="display:none" title=""></div>
-
-          <!-- H1B history chip (filled by scanH1bSignal). Shows only when
-               USCIS has approved petitions for this employer. Click
-               opens the USCIS Employer Data Hub. -->
-          <a class="jm-h1b-chip" id="jmH1bChip" href="https://www.uscis.gov/tools/reports-and-studies/h-1b-employer-data-hub" target="_blank" rel="noopener noreferrer" style="display:none" title=""></a>
-        </details>
-
         <!-- Resume slot switcher -->
         <div class="jm-resume-switcher" id="jmResumeSwitch">
           <span class="jm-switch-label">Resume:</span>
@@ -2191,6 +2171,26 @@
           <h3>ATS Keywords</h3>
           <div class="jm-tags" id="jmKeywords"></div>
         </div>
+
+        <!-- Visa & H1B info collapsed into one section so users who
+             don't need this info aren't visually distracted by it. The
+             whole <details> is hidden when neither sub-chip has data;
+             open/closed state persists per-user under jm_visaOpen. -->
+        <details class="jm-visa-section" id="jmVisaSection" style="display:none">
+          <summary class="jm-visa-summary">
+            <span class="jm-visa-summary-text">Visa Sponsorship</span>
+            <span class="jm-visa-summary-hint" id="jmVisaSummaryHint"></span>
+          </summary>
+          <!-- Visa-phrase signal chip (filled by scanVisaSignal). Hidden
+               by default; revealed when the JD contains explicit
+               sponsorship language. -->
+          <div class="jm-visa-chip" id="jmVisaChip" style="display:none" title=""></div>
+
+          <!-- H1B history chip (filled by scanH1bSignal). Shows only when
+               USCIS has approved petitions for this employer. Click
+               opens the USCIS Employer Data Hub. -->
+          <a class="jm-h1b-chip" id="jmH1bChip" href="https://www.uscis.gov/tools/reports-and-studies/h-1b-employer-data-hub" target="_blank" rel="noopener noreferrer" style="display:none" title=""></a>
+        </details>
 
         <!-- Truncation notice -->
         <div class="jm-trunc-notice" id="jmTruncNotice">
